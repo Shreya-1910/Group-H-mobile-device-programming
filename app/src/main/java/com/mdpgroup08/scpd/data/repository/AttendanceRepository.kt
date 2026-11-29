@@ -101,7 +101,13 @@ interface AttendanceRepository {
     /** Sends a check-in. Not awaited: offline, Firestore keeps it and uploads it later (R4-S1). */
     fun submitCheckIn(checkIn: Attendance, onRejected: (Exception) -> Unit = {})
 
+    /** Upload a locally queued signed check-in and wait for Firestore to accept the write. */
+    suspend fun uploadCheckIn(checkIn: Attendance)
+
     fun observeMyCheckIn(eventId: String, studentId: String): Flow<Attendance?>
+
+    /** All check-ins for a student, including records recovered from Firebase after reinstall. */
+    fun observeMyCheckIns(studentId: String): Flow<List<Attendance>>
 
     // ---- Device keys (R4-S17, R3-S10) ----
 
@@ -313,7 +319,24 @@ class FirebaseAttendanceRepository(
     }
 
     override fun submitCheckIn(checkIn: Attendance, onRejected: (Exception) -> Unit) {
-        checkIns.document(Attendance.idFor(checkIn.eventId, checkIn.studentId)).set(mapOf(
+        checkIns.document(Attendance.idFor(checkIn.eventId, checkIn.studentId)).set(checkInFields(checkIn))
+            .addOnFailureListener { e ->
+                // Offline the write waits in the queue; this only fires if the server refuses it.
+                android.util.Log.w("SCPD-CheckIn", "Check-in refused", e)
+                onRejected(e)
+            }
+    }
+
+    override suspend fun uploadCheckIn(checkIn: Attendance) {
+        val doc = checkIns.document(Attendance.idFor(checkIn.eventId, checkIn.studentId))
+        db.runTransaction { transaction ->
+            // A lost reply or worker restart must never reset a server decision back to Pending.
+            if (!transaction.get(doc).exists()) transaction.set(doc, checkInFields(checkIn))
+            null
+        }.await()
+    }
+
+    private fun checkInFields(checkIn: Attendance) = mapOf(
             "eventId" to checkIn.eventId,
             "clubId" to checkIn.clubId,
             "studentId" to checkIn.studentId,
@@ -333,13 +356,9 @@ class FirebaseAttendanceRepository(
             "decidedAt" to null,
             "decidedBy" to null,
             "signature" to checkIn.signature,
-            "keyId" to checkIn.keyId
-        )).addOnFailureListener { e ->
-            // Offline the write waits in the queue; this only fires if the server refuses it.
-            android.util.Log.w("SCPD-CheckIn", "Check-in refused", e)
-            onRejected(e)
-        }
-    }
+            "keyId" to checkIn.keyId,
+            "sessionExpiredOver30Days" to checkIn.sessionExpiredOver30Days
+        )
 
     override suspend fun deviceKey(studentId: String): DeviceKey? = try {
         val d = db.collection("deviceKeys").document(studentId).get().await()
@@ -385,6 +404,15 @@ class FirebaseAttendanceRepository(
             }
             trySend(if (snap?.exists() == true) snap.toObject(Attendance::class.java) else null)
         }
+        awaitClose { reg.remove() }
+    }.keepListening()
+
+    override fun observeMyCheckIns(studentId: String): Flow<List<Attendance>> = callbackFlow {
+        val reg = checkIns.whereEqualTo("studentId", studentId)
+            .addSnapshotListener { snap, err ->
+                if (err != null) { close(err); return@addSnapshotListener }
+                trySend(snap?.toObjects(Attendance::class.java).orEmpty().sortedByDescending { it.submittedAt })
+            }
         awaitClose { reg.remove() }
     }.keepListening()
 

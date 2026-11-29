@@ -131,6 +131,27 @@ private fun StudentEventCard(item: StudentEventItem, onClick: () -> Unit) {
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
+            when (status) {
+                is StudentEventStatus.WaitingForSync -> Text(
+                    "Waiting for sync period. No-show check after ${SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(status.deadline))}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                is StudentEventStatus.AttendanceRecorded -> Text(
+                    "Check-in: ${status.status.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                StudentEventStatus.NoShow -> Text(
+                    "No-show",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                else -> Unit
+            }
         }
     }
 }
@@ -141,6 +162,9 @@ private fun StatusChip(status: StudentEventStatus) {
     val (label, color) = when (status) {
         is StudentEventStatus.Booked -> "✓ Booked" to Color(0xFF2E7D32)
         is StudentEventStatus.Waitlisted -> "⏳ Waitlist #${status.position}" to Color(0xFFB45309)
+        is StudentEventStatus.WaitingForSync -> "⏳ Waiting for sync" to Color(0xFFB45309)
+        is StudentEventStatus.AttendanceRecorded -> "✓ Check-in saved" to Color(0xFF2E7D32)
+        StudentEventStatus.NoShow -> "No-show" to MaterialTheme.colorScheme.error
     }
     Surface(color = color, shape = RoundedCornerShape(50)) {
         Text(

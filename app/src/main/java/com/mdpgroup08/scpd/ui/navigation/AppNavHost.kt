@@ -33,6 +33,7 @@ fun AppNavHost(
         viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val isDeactivated by sessionViewModel.isDeactivated.collectAsStateWithLifecycle()
+    val reauthAccountId by sessionViewModel.reauthAccountId.collectAsStateWithLifecycle()
 
     val logOut: () -> Unit = {
         sessionViewModel.signOut()
@@ -47,13 +48,21 @@ fun AppNavHost(
         }
     }
 
+    LaunchedEffect(reauthAccountId) {
+        if (reauthAccountId != null && navController.currentDestination?.route != Routes.LOGIN) {
+            logOut()
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = Routes.LOGIN
     ) {
         composable(Routes.LOGIN) {
             LoginScreen(
+                sessionExpired = reauthAccountId != null,
                 onSignedIn = { role ->
+                    sessionViewModel.onSignedIn()
                     val home = when (role) {
                         UserRole.STUDENT -> Routes.STUDENT_HOME
                         UserRole.CLUB -> Routes.CLUB_HOME

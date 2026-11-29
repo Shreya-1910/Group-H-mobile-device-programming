@@ -82,7 +82,10 @@ class FakeBookingRepository(
         store.map { it[key(eventId)] }
 
     override fun getMyBookings(): Flow<List<Booking>> = store.map { all ->
-        all.values.filter { it.studentId == currentUserId && it.status == BookingStatus.CONFIRMED }
+        all.values.filter {
+            it.studentId == currentUserId &&
+                (it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.NO_SHOW)
+        }
     }
 
     /** R2-S5 AC2: the first student in line takes the freed place; otherwise the place is released. */
