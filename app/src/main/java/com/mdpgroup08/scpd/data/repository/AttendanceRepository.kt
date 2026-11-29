@@ -25,6 +25,9 @@ class CheckInAlreadyDecidedException(val decidedBy: String?) :
 class ReviewNeedsConnectionException :
     Exception("You need a connection to approve or reject. Try again when you're online.")
 
+/** A student's registered check-in key: deviceKeys/{studentId} (R4-S17 AC4). */
+data class DeviceKey(val publicKey: String, val keyId: String, val deviceId: String)
+
 /** Firebase refused access (security rules), so this account can't run check-in for the event. */
 class CheckInNotAllowedException :
     Exception("You don't have permission to run check-in for this event. Make sure you're signed in as its club.")
@@ -99,6 +102,17 @@ interface AttendanceRepository {
     fun submitCheckIn(checkIn: Attendance, onRejected: (Exception) -> Unit = {})
 
     fun observeMyCheckIn(eventId: String, studentId: String): Flow<Attendance?>
+
+    // ---- Device keys (R4-S17, R3-S10) ----
+
+    /** The student's registered key, or null if none. Cached per run by the caller. */
+    suspend fun deviceKey(studentId: String): DeviceKey?
+
+    /** Registers this phone's public key once. Not awaited: works offline too. */
+    fun registerDeviceKey(studentId: String, key: DeviceKey)
+
+    /** R4-S17 AC2: an edited check-in flags the account in the audit log for the admin. */
+    fun flagTampered(checkInId: String, studentId: String, organiserId: String, now: Long)
 }
 
 class FirebaseAttendanceRepository(
@@ -309,12 +323,49 @@ class FirebaseAttendanceRepository(
             "nextStep" to null,
             "counter" to null,
             "decidedAt" to null,
-            "decidedBy" to null
+            "decidedBy" to null,
+            "signature" to checkIn.signature,
+            "keyId" to checkIn.keyId
         )).addOnFailureListener { e ->
             // Offline the write waits in the queue; this only fires if the server refuses it.
             android.util.Log.w("SCPD-CheckIn", "Check-in refused", e)
             onRejected(e)
         }
+    }
+
+    override suspend fun deviceKey(studentId: String): DeviceKey? = try {
+        val d = db.collection("deviceKeys").document(studentId).get().await()
+        val pk = d.getString("publicKey")
+        if (pk.isNullOrBlank()) null
+        else DeviceKey(pk, d.getString("keyId").orEmpty(), d.getString("deviceId").orEmpty())
+    } catch (e: Exception) {
+        null
+    }
+
+    override fun registerDeviceKey(studentId: String, key: DeviceKey) {
+        val doc = db.collection("deviceKeys").document(studentId)
+        doc.get().addOnSuccessListener { snap ->
+            // Register once only; a new key later (phone reset) goes to review instead (R4-S17 EX3).
+            if (!snap.exists()) {
+                doc.set(mapOf(
+                    "publicKey" to key.publicKey,
+                    "keyId" to key.keyId,
+                    "deviceId" to key.deviceId,
+                    "createdAt" to System.currentTimeMillis()
+                )).addOnFailureListener { e -> android.util.Log.w("SCPD-CheckIn", "Key not registered", e) }
+            }
+        }
+    }
+
+    override fun flagTampered(checkInId: String, studentId: String, organiserId: String, now: Long) {
+        db.collection("audit_logs").add(mapOf(
+            "actorId" to organiserId,
+            "action" to "CHECK_IN_TAMPERED",
+            "targetId" to checkInId,
+            "studentId" to studentId,
+            "reason" to "Signature didn't match: the check-in was changed after it was made",
+            "timestamp" to now
+        ))
     }
 
     override fun observeMyCheckIn(eventId: String, studentId: String): Flow<Attendance?> = callbackFlow {

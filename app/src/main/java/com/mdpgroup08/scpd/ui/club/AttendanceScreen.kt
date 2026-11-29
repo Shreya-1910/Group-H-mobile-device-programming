@@ -30,6 +30,7 @@ import com.mdpgroup08.scpd.data.attendance.ReviewRules
 import com.mdpgroup08.scpd.data.model.AttendanceStatus
 import com.mdpgroup08.scpd.ui.components.CenteredContent
 import com.mdpgroup08.scpd.ui.components.ErrorWithRetry
+import com.mdpgroup08.scpd.ui.components.OfflineBanner
 import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
 import com.mdpgroup08.scpd.viewmodel.AttendanceRow
 import com.mdpgroup08.scpd.viewmodel.AttendanceViewModel
@@ -45,6 +46,7 @@ fun AttendanceScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val time = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateTime = remember { SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()) }
 
     LaunchedEffect(state.message) {
         if (state.message != null) {
@@ -72,13 +74,42 @@ fun AttendanceScreen(
                     modifier = Modifier.testTag("attendanceCount")
                 )
                 state.message?.let { Text("✓ $it", color = Color(0xFF2E7D32)) }
+                // R5-S12 AC1: counts for every status, and the points each Verified student gets
+                Text(
+                    "Pending ${state.pendingCount} · Needs review ${state.reviewCount} · " +
+                        "Rejected ${state.rejectedCount} · Not yet ${state.notYetCount}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (state.pointsEach > 0) {
+                    Text(
+                        "Verified students are credited ${state.pointsEach} points each.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                // EX3: offline, show the last loaded list read-only
+                if (!state.isOnline) {
+                    OfflineBanner("You're offline. This is the last loaded list; approving and rejecting need a connection.")
+                }
+                // EX1: late offline check-ins can still arrive
+                if (state.stillSyncing) {
+                    Text(
+                        "Some check-ins may still be waiting to sync until ${dateTime.format(Date(state.syncDeadline))}. " +
+                            "Updated ${time.format(Date(state.lastUpdated))}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             if (state.rows.isEmpty()) {
-                item { Text("No bookings yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                // EX2: nobody booked or checked in; the code display log is still shown below
+                item { Text("No check-ins.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             items(state.rows, key = { it.studentId }) { row ->
                 AttendanceRowCard(
                     row,
+                    pointsEach = state.pointsEach,
+                    noShowNote = if (state.stillSyncing) "Possible no-show until ${dateTime.format(Date(state.syncDeadline))}" else "No-show",
                     onMarkPresent = { viewModel.startMarking(row) },
                     onApprove = { viewModel.startReview(row, approve = true) },
                     onReject = { viewModel.startReview(row, approve = false) }
@@ -158,6 +189,8 @@ fun AttendanceScreen(
 @Composable
 private fun AttendanceRowCard(
     row: AttendanceRow,
+    pointsEach: Int,
+    noShowNote: String,
     onMarkPresent: () -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit
@@ -176,6 +209,13 @@ private fun AttendanceRowCard(
                 Text(row.name, style = MaterialTheme.typography.titleSmall)
                 row.checkIn?.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 row.checkIn?.manualReason?.let { Text("Manual: $it", style = MaterialTheme.typography.bodySmall) }
+                // R5-S12: credit for Verified students; EX4: booked but no record yet
+                if (status == AttendanceStatus.VERIFIED && pointsEach > 0) {
+                    Text("+$pointsEach points", style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32))
+                }
+                if (status == null) {
+                    Text(noShowNote, style = MaterialTheme.typography.bodySmall)
+                }
             }
             Text(label, color = color, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp))
             if (status != AttendanceStatus.VERIFIED && status != AttendanceStatus.NEEDS_REVIEW) {

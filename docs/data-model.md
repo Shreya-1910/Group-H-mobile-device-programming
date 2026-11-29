@@ -15,6 +15,7 @@ Every model has default values so Firestore can create it with `toObject()`.
 | `eventSecrets` | `{eventId}` | (map) | Ziad |
 | `codeDisplays` | auto ID | `CodeDisplay` | Ziad |
 | `checkIns` | `{eventId}_{studentId}` | `Attendance` | Ziad |
+| `deviceKeys` | `{studentId}` | `DeviceKey` | Ziad |
 
 Collections for points entries will be added by Member 3.
 
@@ -108,6 +109,15 @@ Member 4's `User` model also stores account status, the device key and study det
 | `reason`, `nextStep` | String? | Shown to the student when rejected (R3-S4) |
 | `counter`, `decidedBy`, `decidedAt` | Long?, String?, Long? | Set by the club's phone when it checks the code |
 | `manualReason` | String? | Required when the club marks a student present by hand; also written to `audit_logs` (R3-S6) |
+| `signature`, `keyId` | String? | Signed by the student phone's Android Keystore key; the club checks it against `deviceKeys` (R4-S17, R3-S10) |
+
+### deviceKeys
+
+| Field | Type | Notes |
+|---|---|---|
+| `publicKey` | String | The student phone's check-in public key (Base64). The private key never leaves the phone |
+| `keyId` | String | Short id of the key, so a new key after a phone reset goes to review instead of being called tampered (R4-S17 EX3) |
+| `deviceId`, `createdAt` | String, Long | Registered once; can't be changed or deleted |
 
 ## Rules for changing this file
 

@@ -15,8 +15,11 @@ import com.mdpgroup08.scpd.data.network.NetworkMonitor
 import com.mdpgroup08.scpd.data.repository.AttendanceRepository
 import com.mdpgroup08.scpd.data.repository.AuthRepository
 import com.mdpgroup08.scpd.data.repository.BookingRepository
+import com.mdpgroup08.scpd.data.repository.CheckInKeyStore
+import com.mdpgroup08.scpd.data.repository.DeviceKey
 import com.mdpgroup08.scpd.data.repository.EventRepository
 import com.mdpgroup08.scpd.data.validation.CheckInCodeLockoutManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A booked event the student can check in to. */
 data class CheckInEventItem(val event: Event, val isOpen: Boolean)
@@ -64,7 +68,8 @@ class StudentCheckInViewModel(
     private val networkMonitor: NetworkMonitor,
     private val deviceId: () -> String,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val lockout: CheckInCodeLockoutManager = CheckInCodeLockoutManager()
+    private val lockout: CheckInCodeLockoutManager = CheckInCodeLockoutManager(),
+    private val keyStore: CheckInKeyStore = CheckInKeyStore()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StudentCheckInUiState())
@@ -81,6 +86,7 @@ class StudentCheckInViewModel(
     private var lastSubmittedAt = 0L
 
     init {
+        registerKey()
         viewModelScope.launch {
             networkMonitor.isOnline.collect { online -> _uiState.update { it.copy(isOnline = online) } }
         }
@@ -200,6 +206,18 @@ class StudentCheckInViewModel(
         }
     }
 
+    /** R4-S17 AC4: register this phone's check-in key early, so it's ready before the first check-in. */
+    private fun registerKey() {
+        viewModelScope.launch {
+            val uid = authRepository.currentUserId() ?: return@launch
+            // Keystore work is slow on some phones, so it runs off the main thread
+            val publicKey = withContext(Dispatchers.Default) { keyStore.publicKey() } ?: return@launch
+            attendanceRepository.registerDeviceKey(
+                uid, DeviceKey(publicKey, com.mdpgroup08.scpd.data.attendance.CheckInSigner.keyIdOf(publicKey), deviceId())
+            )
+        }
+    }
+
     private fun send(
         event: Event,
         method: AttendanceMethod,
@@ -216,19 +234,30 @@ class StudentCheckInViewModel(
                 return@launch
             }
             val name = try { authRepository.currentUser()?.name } catch (e: Exception) { null }
+            val phoneId = deviceId()
+            val unsigned = Attendance(
+                eventId = event.id,
+                clubId = event.clubId,
+                studentId = uid,
+                studentName = name?.ifBlank { null } ?: "Student",
+                deviceId = phoneId,
+                method = method,
+                sixDigits = sixDigits,
+                qrCounter = qrCounter,
+                qrSignature = qrSignature,
+                online = networkMonitor.isOnline.value,
+                submittedAt = lastSubmittedAt
+            )
+            // R4-S17 AC4, R3-S10 AC2: sign with this phone's Keystore key, and register the key once.
+            val publicKey = withContext(Dispatchers.Default) { keyStore.publicKey() }
+            val keyId = publicKey?.let(com.mdpgroup08.scpd.data.attendance.CheckInSigner::keyIdOf)
+            if (publicKey != null && keyId != null) {
+                attendanceRepository.registerDeviceKey(uid, DeviceKey(publicKey, keyId, phoneId))
+            }
             attendanceRepository.submitCheckIn(
-                Attendance(
-                    eventId = event.id,
-                    clubId = event.clubId,
-                    studentId = uid,
-                    studentName = name?.ifBlank { null } ?: "Student",
-                    deviceId = deviceId(),
-                    method = method,
-                    sixDigits = sixDigits,
-                    qrCounter = qrCounter,
-                    qrSignature = qrSignature,
-                    online = networkMonitor.isOnline.value,
-                    submittedAt = lastSubmittedAt
+                unsigned.copy(
+                    signature = withContext(Dispatchers.Default) { keyStore.sign(unsigned.signedPayload()) },
+                    keyId = keyId
                 ),
                 onRejected = {
                     _uiState.update {

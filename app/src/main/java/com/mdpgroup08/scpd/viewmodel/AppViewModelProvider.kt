@@ -123,7 +123,7 @@ object AppViewModelProvider {
 
         initializer {
             val c = scpdApplication().container
-            ShowCodeViewModel(createSavedStateHandle(), c.eventRepository, c.attendanceRepository, c.authRepository)
+            ShowCodeViewModel(createSavedStateHandle(), c.eventRepository, c.attendanceRepository, c.authRepository, c.networkMonitor)
         }
 
         initializer {

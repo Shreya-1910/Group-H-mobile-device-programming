@@ -39,7 +39,9 @@ object CheckInVerifier {
         val hasBooking: Boolean,
         val studentAlreadyCheckedIn: Boolean,
         /** This phone already checked in a different student for this event (R3-S10 AC1). */
-        val deviceUsedByAnotherStudent: Boolean
+        val deviceUsedByAnotherStudent: Boolean,
+        /** Result of the device-key signature check (R4-S17 AC2/AC4, R3-S10 AC2). */
+        val signature: CheckInSigner.Check = CheckInSigner.Check.VALID
     )
 
     enum class Reason(val message: String, val nextStep: String) {
@@ -55,7 +57,10 @@ object CheckInVerifier {
         DEVICE_ALREADY_USED("This phone was already used to check in someone else", "Check in on your own registered phone."),
         NO_BOOKING("No booking", "Sent for review. The club decides whether points are given."),
         NOT_IN_SESSION_LOG("Code not in session log", "Sent for review. The club will check it."),
-        WAITING_FOR_SESSION_LOG("Waiting for session log", "This is checked again when the organiser's phone syncs.")
+        WAITING_FOR_SESSION_LOG("Waiting for session log", "This is checked again when the organiser's phone syncs."),
+        TAMPERED("This check-in was changed after it was made", "Your account was flagged for review. Check in with the code shown now."),
+        NOT_REGISTERED_PHONE("This isn't your registered phone", "Check in on the phone you registered with."),
+        KEY_UNAVAILABLE("Phone check-in key not available", "Sent to the s-CPD admin for review.")
     }
 
     sealed interface Result {
@@ -72,6 +77,10 @@ object CheckInVerifier {
 
         // R4-S5 EX1
         if (ctx.eventCancelled) return Result.Rejected(Reason.EVENT_CANCELLED)
+
+        // R4-S17 AC2 / EX2: an edited record, or one from another phone, is rejected straight away.
+        if (ctx.signature == CheckInSigner.Check.TAMPERED) return Result.Rejected(Reason.TAMPERED)
+        if (ctx.signature == CheckInSigner.Check.WRONG_PHONE) return Result.Rejected(Reason.NOT_REGISTERED_PHONE)
 
         // R4-S5 AC2: offline records must sync within 72 h of the event ending.
         if (!attempt.online && ctx.serverNow > CheckInWindow.syncDeadline(ctx.endTime))
@@ -110,6 +119,9 @@ object CheckInVerifier {
 
         // R3-S11, R4-S7: unbooked check-ins are held for the club to decide.
         if (!ctx.hasBooking) return Result.NeedsReview(Reason.NO_BOOKING, counter)
+
+        // R4-S17 EX3: a valid code but no usable phone key: reviewed by the admin, not rejected.
+        if (ctx.signature == CheckInSigner.Check.KEY_UNAVAILABLE) return Result.NeedsReview(Reason.KEY_UNAVAILABLE, counter)
 
         return Result.Verified(counter)
     }

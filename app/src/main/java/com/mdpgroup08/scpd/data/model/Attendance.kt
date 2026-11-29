@@ -40,8 +40,16 @@ data class Attendance(
     val decidedAt: Long? = null,
     val decidedBy: String? = null,
     /** Required when the club marks a student present by hand (R3-S6). */
-    val manualReason: String? = null
+    val manualReason: String? = null,
+    /** Signature by the student phone's Keystore key, and which key made it (R4-S17 AC4). */
+    val signature: String? = null,
+    val keyId: String? = null
 ) {
+    /** The text the student's phone signed; rebuilt on the club side to check it. */
+    fun signedPayload(): String = com.mdpgroup08.scpd.data.attendance.CheckInSigner.payload(
+        eventId, studentId, deviceId, method.name, sixDigits, qrCounter, qrSignature, online, submittedAt
+    )
+
     companion object {
         fun idFor(eventId: String, studentId: String) = "${eventId}_$studentId"
     }

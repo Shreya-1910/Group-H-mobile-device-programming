@@ -24,6 +24,9 @@ class ClubCheckInProcessor(
     /** Check-ins already handled, so a list refresh doesn't check the same submission twice. */
     private val handled = mutableSetOf<String>()
 
+    /** Registered student keys, fetched once per student. */
+    private val keys = mutableMapOf<String, com.mdpgroup08.scpd.data.repository.DeviceKey?>()
+
     suspend fun run(event: Event, secret: String, organiserId: String) {
         combine(
             repository.observeEventCheckIns(event.id, event.clubId),
@@ -68,6 +71,19 @@ class ClubCheckInProcessor(
             proof = proof,
             online = checkIn.online
         )
+        // R4-S17 AC2/AC4, R3-S10 AC2: was it signed by the student's registered phone, unchanged?
+        // a missing key is fetched again next time, in case it was registered a moment ago
+        val key = keys[checkIn.studentId]
+            ?: repository.deviceKey(checkIn.studentId)?.also { keys[checkIn.studentId] = it }
+        val signatureCheck = CheckInSigner.check(
+            payload = checkIn.signedPayload(),
+            signature = checkIn.signature,
+            keyId = checkIn.keyId,
+            recordDeviceId = checkIn.deviceId,
+            registeredKey = key?.publicKey,
+            registeredKeyId = key?.keyId,
+            registeredDeviceId = key?.deviceId
+        )
         val context = CheckInVerifier.Context(
             eventId = event.id,
             secret = secret,
@@ -83,7 +99,8 @@ class ClubCheckInProcessor(
             deviceUsedByAnotherStudent = all.any {
                 it.studentId != checkIn.studentId && it.deviceId == checkIn.deviceId &&
                     it.deviceId.isNotBlank() && it.status == AttendanceStatus.VERIFIED
-            }
+            },
+            signature = signatureCheck
         )
 
         val now = clock()
@@ -91,9 +108,14 @@ class ClubCheckInProcessor(
             is CheckInVerifier.Result.Verified -> repository.decide(
                 checkIn.id, AttendanceStatus.VERIFIED, null, null, r.counter, organiserId, now
             )
-            is CheckInVerifier.Result.Rejected -> repository.decide(
-                checkIn.id, AttendanceStatus.REJECTED, r.reason.message, r.reason.nextStep, null, organiserId, now
-            )
+            is CheckInVerifier.Result.Rejected -> {
+                repository.decide(
+                    checkIn.id, AttendanceStatus.REJECTED, r.reason.message, r.reason.nextStep, null, organiserId, now
+                )
+                if (r.reason == CheckInVerifier.Reason.TAMPERED) {
+                    repository.flagTampered(checkIn.id, checkIn.studentId, organiserId, now)
+                }
+            }
             is CheckInVerifier.Result.NeedsReview -> repository.decide(
                 checkIn.id, AttendanceStatus.NEEDS_REVIEW, r.reason.message, r.reason.nextStep, r.counter, organiserId, now
             )
