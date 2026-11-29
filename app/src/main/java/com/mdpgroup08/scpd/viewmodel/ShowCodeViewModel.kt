@@ -9,6 +9,7 @@ import com.mdpgroup08.scpd.data.attendance.CheckInWindow
 import com.mdpgroup08.scpd.data.model.AttendanceStatus
 import com.mdpgroup08.scpd.data.model.Event
 import com.mdpgroup08.scpd.data.model.EventStatus
+import com.mdpgroup08.scpd.data.network.NetworkMonitor
 import com.mdpgroup08.scpd.data.repository.AttendanceRepository
 import com.mdpgroup08.scpd.data.repository.AuthRepository
 import com.mdpgroup08.scpd.data.repository.CheckInNotAllowedException
@@ -38,7 +39,9 @@ data class ShowCodeUiState(
     /** R3-S5: live count for the organiser. */
     val verifiedCount: Int = 0,
     val pendingCount: Int = 0,
-    val bookedCount: Int = 0
+    val bookedCount: Int = 0,
+    /** R4-S14: codes keep working offline; this only changes the message. */
+    val isOnline: Boolean = true
 )
 
 /**
@@ -51,6 +54,7 @@ class ShowCodeViewModel(
     private val eventRepository: EventRepository,
     private val attendanceRepository: AttendanceRepository,
     private val authRepository: AuthRepository,
+    private val networkMonitor: NetworkMonitor,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
 
@@ -69,6 +73,9 @@ class ShowCodeViewModel(
     private val processor = ClubCheckInProcessor(attendanceRepository, clock)
 
     init {
+        viewModelScope.launch {
+            networkMonitor.isOnline.collect { online -> _uiState.update { it.copy(isOnline = online) } }
+        }
         load()
         viewModelScope.launch {
             while (isActive) {

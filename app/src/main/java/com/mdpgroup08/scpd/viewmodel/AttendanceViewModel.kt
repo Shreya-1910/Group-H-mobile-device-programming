@@ -55,7 +55,20 @@ data class AttendanceUiState(
     val reviewing: AttendanceRow? = null,
     val reviewApprove: Boolean = true,
     val reviewReason: String = "",
-    val reviewError: String? = null
+    val reviewError: String? = null,
+    // ---- R5-S12: organiser attendance and credit view ----
+    val pendingCount: Int = 0,
+    val reviewCount: Int = 0,
+    val rejectedCount: Int = 0,
+    val notYetCount: Int = 0,
+    /** Points each Verified student gets for this event. */
+    val pointsEach: Int = 0,
+    /** EX1/EX4: until when late (offline) check-ins can still arrive: event end + 72 h. */
+    val syncDeadline: Long = 0L,
+    val stillSyncing: Boolean = false,
+    val lastUpdated: Long = 0L,
+    /** EX3: offline, the last loaded list is shown read-only. */
+    val isOnline: Boolean = true
 )
 
 /**
@@ -81,7 +94,12 @@ class AttendanceViewModel(
     private var jobs = emptyList<Job>()
     private val names = mutableMapOf<String, String>()
 
-    init { load() }
+    init {
+        viewModelScope.launch {
+            networkMonitor.isOnline.collect { online -> _uiState.update { it.copy(isOnline = online) } }
+        }
+        load()
+    }
 
     fun load() {
         jobs.forEach { it.cancel() }
@@ -139,6 +157,8 @@ class AttendanceViewModel(
 
         val rows = checkIns.map { AttendanceRow(it.studentId, it.studentName.ifBlank { "Student" }, it) } +
             notYet.map { AttendanceRow(it, names[it] ?: "Student", null) }
+        val now = clock()
+        val deadline = com.mdpgroup08.scpd.data.attendance.CheckInWindow.syncDeadline(e.endTime)
 
         _uiState.update {
             it.copy(
@@ -147,7 +167,15 @@ class AttendanceViewModel(
                 verifiedCount = checkIns.count { c -> c.status == AttendanceStatus.VERIFIED },
                 bookedCount = booked.size.takeIf { n -> n > 0 } ?: e.bookedCount,
                 scansPerDisplay = ClubCheckInProcessor.scansPerDisplay(displays, checkIns)
-                    .toList().sortedBy { (d, _) -> d.startedAt }
+                    .toList().sortedBy { (d, _) -> d.startedAt },
+                pendingCount = checkIns.count { c -> c.status == AttendanceStatus.PENDING },
+                reviewCount = checkIns.count { c -> c.status == AttendanceStatus.NEEDS_REVIEW },
+                rejectedCount = checkIns.count { c -> c.status == AttendanceStatus.REJECTED },
+                notYetCount = notYet.size,
+                pointsEach = e.approvedPoints ?: 0,
+                syncDeadline = deadline,
+                stillSyncing = now < deadline,
+                lastUpdated = now
             )
         }
     }

@@ -167,4 +167,31 @@ class CheckInVerifierTest {
         assertTrue(!CheckInWindow.isOpen(start, end, start - 1))
         assertTrue(!CheckInWindow.isOpen(start, end, end + 15 * 60 * 1000L + 1))
     }
+
+    // --- Device-key signature (R4-S17, R3-S10) ---
+
+    private fun signed(sig: CheckInSigner.Check) =
+        Context(eventId, secret, start, end, false, duringEvent, null, true, false, false, sig)
+
+    @Test fun `an edited record is rejected as tampered`() {          // R4-S17 AC2
+        assertEquals(Result.Rejected(Reason.TAMPERED), CheckInVerifier.verify(qr(now), signed(CheckInSigner.Check.TAMPERED)))
+    }
+
+    @Test fun `a record from another phone is rejected`() {           // R4-S17 EX2
+        assertEquals(Result.Rejected(Reason.NOT_REGISTERED_PHONE), CheckInVerifier.verify(qr(now), signed(CheckInSigner.Check.WRONG_PHONE)))
+    }
+
+    @Test fun `no usable key goes to review not rejected`() {          // R4-S17 EX3
+        assertEquals(Result.NeedsReview(Reason.KEY_UNAVAILABLE, now), CheckInVerifier.verify(qr(now), signed(CheckInSigner.Check.KEY_UNAVAILABLE)))
+    }
+
+    @Test fun `a wrong code is still incorrect even with no key`() {
+        val bad = Attempt(eventId, "s1", "d1", Proof.Code("000000"), true)
+        val r = CheckInVerifier.verify(bad, signed(CheckInSigner.Check.KEY_UNAVAILABLE))
+        assertTrue(r is Result.Rejected)
+    }
+
+    @Test fun `a valid signature lets a good code verify`() {
+        assertEquals(Result.Verified(now), CheckInVerifier.verify(qr(now), signed(CheckInSigner.Check.VALID)))
+    }
 }

@@ -37,6 +37,7 @@ import com.mdpgroup08.scpd.data.attendance.CheckInCodes
 import com.mdpgroup08.scpd.data.qr.CheckInQrGenerator
 import com.mdpgroup08.scpd.ui.components.CenteredContent
 import com.mdpgroup08.scpd.ui.components.ErrorWithRetry
+import com.mdpgroup08.scpd.ui.components.OfflineBanner
 import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
 import com.mdpgroup08.scpd.viewmodel.ShowCodeViewModel
 import java.text.SimpleDateFormat
@@ -78,6 +79,14 @@ fun ShowCodeScreen(
                 else "Check-in opens ${time.format(Date(state.opensAt))} and closes ${time.format(Date(state.closesAt))}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            // R4-S14 AC1 / EX2: codes keep working without a connection
+            if (!state.isOnline) {
+                OfflineBanner(
+                    "You're offline. Codes still work. The session log and students' check-ins " +
+                        "are checked when you reconnect."
+                )
+            }
 
             // R3-S5: live count, with a link to the full list.
             Card(Modifier.fillMaxWidth()) {

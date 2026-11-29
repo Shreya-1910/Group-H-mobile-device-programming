@@ -382,7 +382,7 @@ service cloud.firestore {
           && d.keys().hasOnly(['eventId', 'clubId', 'studentId', 'studentName', 'deviceId', 'method',
                                'sixDigits', 'qrCounter', 'qrSignature', 'online', 'submittedAt',
                                'serverSubmittedAt', 'status', 'reason', 'nextStep', 'counter',
-                               'decidedAt', 'decidedBy']);
+                               'decidedAt', 'decidedBy', 'signature', 'keyId']);
       }
 
       // Club phone saves the result of checking a check-in
@@ -419,6 +419,21 @@ service cloud.firestore {
         || (isClubOwner(resource.data.clubId) && clubMarksPresent());
 
       allow delete: if false;
+    }
+
+    // R4-S17 AC4, R3-S10 AC2: each student registers their phone's check-in public key once.
+    // The private key never leaves the phone's Android Keystore. A new key later (phone reset)
+    // can't replace it, so those check-ins go to review instead (R4-S17 EX3).
+    match /deviceKeys/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && userId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['publicKey', 'keyId', 'deviceId', 'createdAt'])
+        && request.resource.data.publicKey is string
+        && request.resource.data.keyId is string
+        && (userData().get('deviceId', null) == null
+          || request.resource.data.deviceId == userData().get('deviceId', null));
+      allow update, delete: if false;
     }
   }
 }
