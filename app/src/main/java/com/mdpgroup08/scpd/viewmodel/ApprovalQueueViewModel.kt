@@ -25,13 +25,15 @@ data class ApprovalQueueUiState(
     val approveError: String? = null,
     val rejectError: String? = null,
     val isSaving: Boolean = false,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val approvedTodayCount: Int = 0
 )
 
 class ApprovalQueueViewModel(
     private val eventRepository: EventRepository,
     private val authRepository: AuthRepository,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val adminRepository: com.mdpgroup08.scpd.data.repository.AdminRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ApprovalQueueUiState())
@@ -52,6 +54,23 @@ class ApprovalQueueViewModel(
                 .collect { events ->
                     _uiState.update { it.copy(pendingEvents = events, isLoading = false) }
                 }
+        }
+
+        // Observe audit logs for "Approved today" count
+        if (adminRepository != null) {
+            viewModelScope.launch {
+                adminRepository.getAuditLogs().collect { logs ->
+                    val todayCal = java.util.Calendar.getInstance()
+                    val count = logs.count { entry ->
+                        if (entry.action == "EVENT_APPROVED") {
+                            val entryCal = java.util.Calendar.getInstance().apply { timeInMillis = entry.timestamp }
+                            entryCal.get(java.util.Calendar.YEAR) == todayCal.get(java.util.Calendar.YEAR) &&
+                            entryCal.get(java.util.Calendar.DAY_OF_YEAR) == todayCal.get(java.util.Calendar.DAY_OF_YEAR)
+                        } else false
+                    }
+                    _uiState.update { it.copy(approvedTodayCount = count) }
+                }
+            }
         }
     }
 

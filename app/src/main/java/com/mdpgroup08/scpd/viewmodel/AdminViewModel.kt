@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.mdpgroup08.scpd.data.model.AuditEntry
 import com.mdpgroup08.scpd.data.model.Appeal
 import com.mdpgroup08.scpd.data.repository.AppealRepository
+import com.mdpgroup08.scpd.data.model.User
 import com.mdpgroup08.scpd.data.repository.AdminRepository
 import com.mdpgroup08.scpd.data.repository.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,7 @@ data class AdminUiState(
     val auditLogs: List<AuditEntry> = emptyList(),
     val appeals: List<Appeal> = emptyList(),
     val appealDecisionNotes: Map<String, String> = emptyMap(),
+    val flaggedAccounts: List<User> = emptyList(),
     val passcode2Fa: String = "",
     val is2FaVerified: Boolean = false,
     val targetId: String = "",
@@ -46,6 +48,12 @@ class AdminViewModel(
         }
         viewModelScope.launch {
             appealRepository.observePendingForAdmin().collect { appeals -> _uiState.update { it.copy(appeals = appeals) } }
+        
+        // Observe flagged accounts (R6-S19)
+        viewModelScope.launch {
+            adminRepository.getFlaggedAccounts().collect { accounts ->
+                _uiState.update { it.copy(flaggedAccounts = accounts) }
+            }
         }
     }
 
@@ -86,6 +94,13 @@ class AdminViewModel(
         executeAdminAction { adminUid, targetId, reason ->
             adminRepository.deactivateStudentAccount(adminUid, targetId, reason, verified2Step = true)
             "Account $targetId deactivated and future bookings cancelled."
+        }
+    }
+
+    fun reEnableAccount() {
+        executeAdminAction { adminUid, targetId, reason ->
+            adminRepository.reEnableStudentAccount(adminUid, targetId, reason, verified2Step = true)
+            "Account $targetId re-enabled."
         }
     }
 

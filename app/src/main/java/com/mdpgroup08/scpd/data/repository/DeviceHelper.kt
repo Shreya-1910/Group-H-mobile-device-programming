@@ -1,6 +1,7 @@
 package com.mdpgroup08.scpd.data.repository
 
 import android.content.Context
+import androidx.core.content.edit
 import java.util.UUID
 
 /**
@@ -18,7 +19,7 @@ class DeviceHelper(private val context: Context) {
         var deviceId = prefs.getString(KEY_DEVICE_ID, null)
         if (deviceId == null) {
             deviceId = UUID.randomUUID().toString()
-            prefs.edit().putString(KEY_DEVICE_ID, deviceId).apply()
+            prefs.edit {putString(KEY_DEVICE_ID, deviceId)}
         }
         return deviceId
     }

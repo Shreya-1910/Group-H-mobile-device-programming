@@ -20,6 +20,11 @@ data class StudyDetails(
      * e.g., Year 4 on a 3-year degree fails.
      */
     fun validate(): Result<Unit> {
+        val currentCalendarYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        
+        if (startYear > currentCalendarYear || startYear < currentCalendarYear - 10) {
+            return Result.failure(IllegalArgumentException("Start year cannot be in the future or more than 10 years ago"))
+        }
         if (currentYear < 1) {
             return Result.failure(IllegalArgumentException("Current year must be at least 1"))
         }
@@ -27,7 +32,7 @@ data class StudyDetails(
             return Result.failure(IllegalArgumentException("Degree length must be at least 1 year"))
         }
         if (currentYear > degreeLength) {
-            // EX1 requirement error message
+            // EX2 requirement error message
             return Result.failure(IllegalArgumentException("These details do not match"))
         }
         if (degreeName.isBlank()) {

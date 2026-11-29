@@ -180,7 +180,7 @@ private fun Field(
     value: String,
     error: String?,
     tag: String,
-    modifier: Modifier = Modifier.fillMaxWidth(),
+    modifier: Modifier = Modifier,
     singleLine: Boolean = true,
     number: Boolean = false,
     onChange: (String) -> Unit

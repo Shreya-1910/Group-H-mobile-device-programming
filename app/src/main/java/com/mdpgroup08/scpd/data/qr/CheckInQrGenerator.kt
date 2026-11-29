@@ -2,6 +2,7 @@
 package com.mdpgroup08.scpd.data.qr
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -107,7 +108,7 @@ object CheckInQrGenerator {
         for (y in 0 until size) {
             for (x in 0 until size) {
                 pixels[y * size + x] =
-                    if (matrix[x, y]) {
+                    if (matrix.get(x, y)) {
                         android.graphics.Color.BLACK
                     } else {
                         android.graphics.Color.WHITE
@@ -115,11 +116,7 @@ object CheckInQrGenerator {
             }
         }
 
-        return Bitmap.createBitmap(
-            size,
-            size,
-            Bitmap.Config.ARGB_8888
-        ).apply {
+        return createBitmap(size, size).apply {
             setPixels(pixels, 0, size, 0, 0, size, size)
         }
     }

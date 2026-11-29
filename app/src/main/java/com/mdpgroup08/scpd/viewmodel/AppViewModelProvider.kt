@@ -71,7 +71,8 @@ object AppViewModelProvider {
             ApprovalQueueViewModel(
                 c.eventRepository,
                 c.authRepository,
-                c.networkMonitor
+                c.networkMonitor,
+                c.adminRepository
             )
         }
 
@@ -164,6 +165,35 @@ object AppViewModelProvider {
                 checkInRepository = c.checkInRepository,
                 appContext = scpdApplication().applicationContext,
                 claimRepository = c.checkInClaimRepository
+            )
+        }
+
+        initializer {
+            val c = scpdApplication().container
+            ProfileViewModel(
+                c.authRepository,
+                c.bookingRepository,
+                c.eventRepository,
+                scpdApplication().applicationContext
+            )
+        }
+
+        initializer {
+            val c = scpdApplication().container
+            AdminProfileViewModel(
+                c.authRepository,
+                c.eventRepository,
+                c.adminRepository,
+                scpdApplication().applicationContext
+            )
+        }
+
+        initializer {
+            val c = scpdApplication().container
+            ClubProfileViewModel(
+                c.authRepository,
+                c.eventRepository,
+                scpdApplication().applicationContext
             )
         }
     }

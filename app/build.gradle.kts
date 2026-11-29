@@ -55,6 +55,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.1")
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
+    implementation("androidx.fragment:fragment-ktx:1.8.6")
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation("com.google.firebase:firebase-firestore-ktx")
     implementation("com.google.firebase:firebase-auth-ktx")
@@ -91,3 +92,5 @@ dependencies {
     androidTestImplementation("androidx.test:core-ktx:1.6.1")
 }
 
+    "ksp"("androidx.room:room-compiler:2.7.2")
+}

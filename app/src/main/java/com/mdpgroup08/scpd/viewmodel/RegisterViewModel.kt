@@ -53,6 +53,16 @@ class RegisterViewModel(
         val state = _uiState.value
         if (!state.canSubmit) return
 
+        if (!state.email.endsWith("@student.university.edu")) {
+            _uiState.update { it.copy(errorMessage = "Email must be a university student email (@student.university.edu)") }
+            return
+        }
+
+        if (state.password.length < 8 || !state.password.any { it.isLetter() } || !state.password.any { it.isDigit() }) {
+            _uiState.update { it.copy(errorMessage = "Password must be at least 8 characters with a letter and a number") }
+            return
+        }
+
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
         viewModelScope.launch {
@@ -77,7 +87,12 @@ class RegisterViewModel(
                 // R6-S4 EX1 requirement error message
                 _uiState.update { it.copy(isLoading = false, errorMessage = "These details do not match") }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Registration failed") }
+                // R6-S16 EX1: email already registered
+                if (e.message?.contains("email address is already in use") == true) {
+                    _uiState.update { it.copy(isLoading = false, errorMessage = "This email is already registered. Log in or reset your password") }
+                } else {
+                    _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Registration failed") }
+                }
             }
         }
     }

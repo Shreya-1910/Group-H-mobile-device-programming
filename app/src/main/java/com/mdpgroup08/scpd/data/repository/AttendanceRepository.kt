@@ -182,7 +182,11 @@ class FirebaseAttendanceRepository(
         // clubId is in the query so the security rules can allow it.
         val reg = displays.whereEqualTo("eventId", eventId).whereEqualTo("clubId", clubId)
             .addSnapshotListener { snap, err ->
-                if (err != null) { close(err); return@addSnapshotListener }
+                if (err != null) {
+                    trySend(emptyList())
+                    close()
+                    return@addSnapshotListener
+                }
                 val list = snap?.documents.orEmpty().mapNotNull { d ->
                     CodeDisplay(
                         id = d.id,
@@ -200,7 +204,11 @@ class FirebaseAttendanceRepository(
     override fun observeEventCheckIns(eventId: String, clubId: String): Flow<List<Attendance>> = callbackFlow {
         val reg = checkIns.whereEqualTo("eventId", eventId).whereEqualTo("clubId", clubId)
             .addSnapshotListener { snap, err ->
-                if (err != null) { close(err); return@addSnapshotListener }
+                if (err != null) {
+                    trySend(emptyList())
+                    close()
+                    return@addSnapshotListener
+                }
                 trySend(snap?.toObjects(Attendance::class.java).orEmpty())
             }
         awaitClose { reg.remove() }
@@ -389,7 +397,11 @@ class FirebaseAttendanceRepository(
 
     override fun observeMyCheckIn(eventId: String, studentId: String): Flow<Attendance?> = callbackFlow {
         val reg = checkIns.document(Attendance.idFor(eventId, studentId)).addSnapshotListener { snap, err ->
-            if (err != null) { close(err); return@addSnapshotListener }
+            if (err != null) {
+                trySend(null)
+                close()
+                return@addSnapshotListener
+            }
             trySend(if (snap?.exists() == true) snap.toObject(Attendance::class.java) else null)
         }
         awaitClose { reg.remove() }

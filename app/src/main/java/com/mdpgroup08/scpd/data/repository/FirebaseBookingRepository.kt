@@ -153,7 +153,11 @@ class FirebaseBookingRepository(
             return@callbackFlow
         }
         val reg = bookingRef(eventId, uid).addSnapshotListener { snap, err ->
-            if (err != null) { close(err); return@addSnapshotListener }
+            if (err != null) {
+                trySend(null)
+                close()
+                return@addSnapshotListener
+            }
             trySend(snap?.toObject(Booking::class.java))
         }
         awaitClose { reg.remove() }
@@ -174,6 +178,12 @@ class FirebaseBookingRepository(
                 trySend(snap?.toObjects(Booking::class.java).orEmpty().filter {
                     it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.NO_SHOW
                 })
+                if (err != null) {
+                    trySend(emptyList())
+                    close()
+                    return@addSnapshotListener
+                }
+                trySend(snap?.toObjects(Booking::class.java).orEmpty())
             }
         awaitClose { reg.remove() }
     }

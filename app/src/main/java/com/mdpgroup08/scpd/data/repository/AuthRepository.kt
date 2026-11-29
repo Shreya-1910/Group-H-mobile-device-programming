@@ -61,6 +61,9 @@ interface AuthRepository {
     /** Sends a password reset email (R6-S3). */
     suspend fun sendPasswordResetEmail(email: String)
 
+    /** Updates current user's name/nickname. */
+    suspend fun updateName(newName: String)
+
     fun signOut()
 }
 
@@ -128,6 +131,23 @@ class FirebaseAuthRepository(
             throw SignInException(SignInError.NO_ROLE)
         }
 
+        // R6-S22 AC1: First-time device registration on login
+        if (role == UserRole.STUDENT && user.publicKey == null) {
+            try {
+                val newPublicKey = keystoreHelper.getOrCreatePublicKey()
+                val deviceId = deviceHelper?.getDeviceId()
+                firestore.collection("users").document(user.id).update(
+                    mapOf(
+                        "publicKey" to newPublicKey,
+                        "deviceId" to deviceId
+                    )
+                ).await()
+            } catch (e: Exception) {
+                // R6-S22 AC3: If phone cannot create secure key, check-in not available
+                // but login proceeds
+            }
+        }
+
         return role
     }
 
@@ -182,6 +202,15 @@ class FirebaseAuthRepository(
             null
         }
 
+        // R6-S17 AC2: Check if expected end date has passed
+        val currentCalendarYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val isPassed = studyDetails.expectedEndYear < currentCalendarYear
+        val initialStatus = if (isPassed) {
+            AccountStatus.WAITING_FOR_APPROVAL.name
+        } else {
+            AccountStatus.PENDING_VERIFICATION.name
+        }
+
         // R6-S2 EX1: "role" parameter from request is ignored; forcibly assigned STUDENT.
         val userDoc = User(
             id = uid,
@@ -189,7 +218,7 @@ class FirebaseAuthRepository(
             email = trimmedEmail,
             role = UserRole.STUDENT.name, // Ignore external role field (R6-S2 EX1)
             pdpaAccepted = true,
-            accountStatus = AccountStatus.PENDING_VERIFICATION.name,
+            accountStatus = initialStatus,
             publicKey = publicKey,
             deviceId = deviceId,
             currentYear = studyDetails.currentYear,
@@ -235,6 +264,11 @@ class FirebaseAuthRepository(
         } catch (e: Exception) {
             // Ignore error (R6-S3 AC2): don't leak registered emails
         }
+    }
+
+    override suspend fun updateName(newName: String) {
+        val uid = auth.currentUser?.uid ?: return
+        firestore.collection("users").document(uid).update("name", newName.trim()).await()
     }
 
     override fun signOut() = auth.signOut()
