@@ -37,6 +37,7 @@ private class FakeAuthRepository(
     override suspend fun registerStudent(email: String, password: String, name: String, pdpaAccepted: Boolean, studyDetails: com.mdpgroup08.scpd.data.model.StudyDetails) {}
     override suspend fun verifyCheckInDevice(): Boolean = true
     override suspend fun sendPasswordResetEmail(email: String) {}
+    override suspend fun updateName(newName: String) {}
     override fun signOut() { alreadySignedInAs = null }
 }
 

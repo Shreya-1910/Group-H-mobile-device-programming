@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -55,7 +56,7 @@ fun AdminScreen(
     Column(Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = selectedTab) {
             Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Admin Tools") })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Audit Log") })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Flagged Accounts (${state.flaggedAccounts.size})") })
         }
 
         when (selectedTab) {
@@ -68,12 +69,13 @@ fun AdminScreen(
                 onNewEndYearChange = viewModel::onNewEndYearChange,
                 onNewOrganiserEmailChange = viewModel::onNewOrganiserEmailChange,
                 onDeactivateAccount = viewModel::deactivateAccount,
+                onReEnableAccount = viewModel::reEnableAccount,
                 onUpdateEndYear = viewModel::updateEndYear,
                 onReleasePhone = viewModel::releasePhone,
                 onReplaceOrganiser = viewModel::replaceClubOrganiser,
                 onRunDailyCheck = viewModel::runDailyGraduationCheck
             )
-            1 -> AuditLogContent(logs = state.auditLogs)
+            1 -> FlaggedAccountsContent(accounts = state.flaggedAccounts)
         }
     }
 }
@@ -88,6 +90,7 @@ fun AdminToolsContent(
     onNewEndYearChange: (String) -> Unit,
     onNewOrganiserEmailChange: (String) -> Unit,
     onDeactivateAccount: () -> Unit,
+    onReEnableAccount: () -> Unit,
     onUpdateEndYear: () -> Unit,
     onReleasePhone: () -> Unit,
     onReplaceOrganiser: () -> Unit,
@@ -178,15 +181,22 @@ fun AdminToolsContent(
                 Text("Disable Account")
             }
             Button(
+                onClick = onReEnableAccount,
+                enabled = state.is2FaVerified && !state.isLoading,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Re-enable Account")
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
                 onClick = onUpdateEndYear,
                 enabled = state.is2FaVerified && !state.isLoading,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Extend Study")
             }
-        }
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onReleasePhone,
                 enabled = state.is2FaVerified && !state.isLoading,
@@ -222,42 +232,126 @@ fun AdminToolsContent(
         state.errorMessage?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
+
+        Spacer(modifier = Modifier.height(100.dp))
+    }
+}
+
+// Audit Log Screen (used by admin_audit bottom tab)
+@Composable
+fun AuditLogScreen(
+    viewModel: AdminViewModel = viewModel(factory = AppViewModelProvider.Factory)
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val logs = state.auditLogs
+    val dateFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateGroupFormat = remember { SimpleDateFormat("EEEE, d MMM", Locale.getDefault()) }
+    val groupedLogs = logs.groupBy { dateGroupFormat.format(Date(it.timestamp)) }
+
+    Column(Modifier.fillMaxSize()) {
+        Text("Audit Log", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 16.dp))
+        Text("Admin Console", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 16.dp))
+        
+        if (logs.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("No audit log entries yet", style = MaterialTheme.typography.bodyLarge)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                groupedLogs.forEach { (date, dailyLogs) ->
+                    item {
+                        Text(
+                            text = date,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                    items(dailyLogs) { entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(entry.action, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                                Text("Actor: ${entry.actorId} • Target: ${entry.targetId}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(dateFormat.format(Date(entry.timestamp)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text(
+                                            if (entry.verified2Fa) "2FA Verified" else "No 2FA",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                item {
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = { /* Export CSV */ },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp)
+                    ) {
+                        Text("Export log (CSV)")
+                    }
+                    Spacer(modifier = Modifier.height(100.dp))
+                }
+            }
+        }
     }
 }
 
 @Composable
-fun AuditLogContent(logs: List<AuditEntry>) {
-    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
-
-    if (logs.isEmpty()) {
+fun FlaggedAccountsContent(accounts: List<com.mdpgroup08.scpd.data.model.User>) {
+    if (accounts.isEmpty()) {
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("No audit log entries yet", style = MaterialTheme.typography.bodyLarge)
+            Text("No flagged accounts", style = MaterialTheme.typography.bodyLarge)
         }
     } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(logs) { entry ->
+            items(accounts) { user ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(entry.action, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text(dateFormat.format(Date(entry.timestamp)), style = MaterialTheme.typography.bodySmall)
-                        }
+                        Text(user.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(4.dp))
-                        Text("Target: ${entry.targetId}", style = MaterialTheme.typography.bodyMedium)
-                        Text("Actor: ${entry.actorId}", style = MaterialTheme.typography.bodySmall)
-                        Text("Reason: ${entry.reason}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        Text("2FA Verified: ${entry.verified2Fa}", style = MaterialTheme.typography.bodySmall)
+                        Text("Email: ${user.email}", style = MaterialTheme.typography.bodyMedium)
+                        Text("Target ID: ${user.id}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Status: ${user.accountStatus}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        user.expectedEndYear?.let {
+                            Text("Expected End Year: $it", style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
+            }
+            item {
+                Spacer(modifier = Modifier.height(100.dp))
             }
         }
     }
 }
+

@@ -21,7 +21,11 @@ class FirebaseEventRepository(
 
     private fun Query.snapshotFlow(): Flow<List<Event>> = callbackFlow {
         val reg = addSnapshotListener { snap, err ->
-            if (err != null) { close(err); return@addSnapshotListener }
+            if (err != null) {
+                trySend(emptyList())
+                close()
+                return@addSnapshotListener
+            }
             trySend(snap?.toObjects(Event::class.java).orEmpty())
         }
         awaitClose { reg.remove() }
@@ -38,7 +42,11 @@ class FirebaseEventRepository(
 
     override fun getEvent(id: String): Flow<Event?> = callbackFlow {
         val reg = events.document(id).addSnapshotListener { snap, err ->
-            if (err != null) { close(err); return@addSnapshotListener }
+            if (err != null) {
+                trySend(null)
+                close()
+                return@addSnapshotListener
+            }
             trySend(snap?.toObject(Event::class.java))
         }
         awaitClose { reg.remove() }

@@ -68,7 +68,8 @@ object AppViewModelProvider {
             ApprovalQueueViewModel(
                 c.eventRepository,
                 c.authRepository,
-                c.networkMonitor
+                c.networkMonitor,
+                c.adminRepository
             )
         }
 
@@ -140,6 +141,35 @@ object AppViewModelProvider {
                 c.authRepository,
                 c.networkMonitor,
                 deviceId = { c.deviceHelper.getDeviceId() }
+            )
+        }
+
+        initializer {
+            val c = scpdApplication().container
+            ProfileViewModel(
+                c.authRepository,
+                c.bookingRepository,
+                c.eventRepository,
+                scpdApplication().applicationContext
+            )
+        }
+
+        initializer {
+            val c = scpdApplication().container
+            AdminProfileViewModel(
+                c.authRepository,
+                c.eventRepository,
+                c.adminRepository,
+                scpdApplication().applicationContext
+            )
+        }
+
+        initializer {
+            val c = scpdApplication().container
+            ClubProfileViewModel(
+                c.authRepository,
+                c.eventRepository,
+                scpdApplication().applicationContext
             )
         }
     }

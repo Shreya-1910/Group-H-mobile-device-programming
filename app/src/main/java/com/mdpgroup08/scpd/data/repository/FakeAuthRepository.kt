@@ -38,5 +38,6 @@ class FakeAuthRepository(
     override suspend fun currentUserId() = uid
     override suspend fun verifyCheckInDevice() = true
     override suspend fun sendPasswordResetEmail(email: String) {}
+    override suspend fun updateName(newName: String) {}
     override fun signOut() {}
 }

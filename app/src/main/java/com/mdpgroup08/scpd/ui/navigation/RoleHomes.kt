@@ -40,10 +40,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.mdpgroup08.scpd.ui.admin.AdminApprovalScreen
+import com.mdpgroup08.scpd.ui.admin.AdminProfileScreen
 import com.mdpgroup08.scpd.ui.admin.AdminScreen
 import com.mdpgroup08.scpd.ui.admin.ApprovalQueueScreen
+import com.mdpgroup08.scpd.ui.admin.AuditLogScreen
 import com.mdpgroup08.scpd.ui.club.AttendanceScreen
 import com.mdpgroup08.scpd.ui.club.ClubCheckInScreen
+import com.mdpgroup08.scpd.ui.club.ClubProfileScreen
 import com.mdpgroup08.scpd.ui.club.CreateEventScreen
 import com.mdpgroup08.scpd.ui.club.MyEventsScreen
 import com.mdpgroup08.scpd.ui.club.ShowCodeScreen
@@ -51,6 +54,7 @@ import com.mdpgroup08.scpd.ui.student.StudentCheckInScreen
 import com.mdpgroup08.scpd.ui.student.MarketplaceScreen
 import com.mdpgroup08.scpd.ui.student.PointsScreen
 import com.mdpgroup08.scpd.ui.student.EventDetailsScreen
+import com.mdpgroup08.scpd.ui.student.ProfileScreen
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -85,14 +89,16 @@ private val clubTabs = listOf(
     Tab("club_my_events", "My events", Icons.AutoMirrored.Filled.List),
     Tab("club_create_event", "Create event", Icons.Filled.Add),
     Tab("club_check_in", "Check-in", Icons.Filled.CheckCircle),
-    Tab("club_attendance", "Attendance", Icons.Filled.Face)
+    Tab("club_attendance", "Attendance", Icons.Filled.Face),
+    Tab("club_profile", "Profile", Icons.Filled.Person)
 )
 
 // Admin tabs (R6)
 private val adminTabs = listOf(
     Tab("admin_queue", "Queue", Icons.Filled.CheckCircle),
     Tab("admin_accounts", "Accounts", Icons.Filled.Person),
-    Tab("admin_audit", "Audit log", Icons.AutoMirrored.Filled.List)
+    Tab("admin_audit", "Audit log", Icons.AutoMirrored.Filled.List),
+    Tab("admin_profile", "Profile", Icons.Filled.Person)
 )
 
 /** Student home. */
@@ -162,7 +168,7 @@ fun StudentHome(onLogOut: () -> Unit) {
             }
 
             composable("student_profile") {
-                ComingSoonScreen("Profile", onLogOut = onLogOut)
+                ProfileScreen(onLogOut = onLogOut)
             }
 
             // R2-S1, R2-S2: browse and search approved events
@@ -257,6 +263,10 @@ fun ClubHome(onLogOut: () -> Unit) {
             composable("club_attendance/{eventId}") {
                 AttendanceScreen(onBack = { tabNav.popBackStack() })
             }
+
+            composable("club_profile") {
+                ClubProfileScreen(onLogOut = onLogOut)
+            }
         }
     }
 }
@@ -299,7 +309,11 @@ fun AdminHome(onLogOut: () -> Unit) {
             }
 
             composable("admin_audit") {
-                ComingSoonScreen("Audit log")
+                AuditLogScreen()
+            }
+
+            composable("admin_profile") {
+                AdminProfileScreen(onLogOut = onLogOut)
             }
         }
     }

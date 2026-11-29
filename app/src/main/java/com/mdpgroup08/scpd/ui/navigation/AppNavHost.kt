@@ -37,7 +37,7 @@ fun AppNavHost(
     val logOut: () -> Unit = {
         sessionViewModel.signOut()
         navController.navigate(Routes.LOGIN) {
-            popUpTo(0) { inclusive = true }
+            popUpTo(0)
         }
     }
 

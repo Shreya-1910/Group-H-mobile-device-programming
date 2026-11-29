@@ -43,6 +43,34 @@ import java.text.SimpleDateFormat
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.CardDefaults
+
+@Composable
+fun SummaryCard(title: String, count: Int, countColor: Color, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp).fillMaxWidth(),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Text(
+                text = count.toString(),
+                color = countColor,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
 
 @Composable
 fun ApprovalQueueScreen(
@@ -51,12 +79,36 @@ fun ApprovalQueueScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
+        Text("Approval Queue", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 16.dp))
+        Text("Admin Console", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 16.dp))
+
+        // Summary Cards (Real stats from ViewModel and Audit Logs)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SummaryCard(
+                title = "Pending", 
+                count = state.pendingEvents.size, 
+                countColor = Color(0xFFE65100), // Dark Orange
+                modifier = Modifier.weight(1f)
+            )
+            SummaryCard(
+                title = "Approved today", 
+                count = state.approvedTodayCount, 
+                countColor = Color(0xFF2E7D32), // Dark Green
+                modifier = Modifier.weight(1f)
+            )
+        }
+        
+        Spacer(modifier = Modifier.height(12.dp))
+
         // Offline Airplane mode banner (Item 4 in image)
         if (state.isOffline) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(8.dp).testTag("offline_banner")
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("offline_banner")
             ) {
                 Text(
                     "You're offline. You can review the queue, but approving and rejecting need a connection.",
@@ -76,7 +128,7 @@ fun ApprovalQueueScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(state.pendingEvents, key = { it.id }) { event ->
@@ -87,6 +139,9 @@ fun ApprovalQueueScreen(
                         onApprove = { viewModel.openApproveDialog(event) },
                         onReject = { viewModel.openRejectDialog(event) }
                     )
+                }
+                item {
+                    Spacer(modifier = Modifier.height(100.dp))
                 }
             }
         }
