@@ -25,6 +25,9 @@ import com.mdpgroup08.scpd.data.repository.PointsRepository
 import com.mdpgroup08.scpd.data.repository.FirebaseNotificationRepository
 import com.mdpgroup08.scpd.data.repository.NotificationRepository
 import com.mdpgroup08.scpd.data.repository.CheckInClaimRepository
+import com.mdpgroup08.scpd.data.repository.AppealRepository
+import com.mdpgroup08.scpd.data.repository.FirebaseAppealRepository
+import com.google.firebase.functions.FirebaseFunctions
 import com.mdpgroup08.scpd.reminders.ReminderScheduler
 import com.mdpgroup08.scpd.reminders.WorkManagerReminderScheduler
 
@@ -59,7 +62,11 @@ class AppContainer(context: Context) {
     }
 
     val bookingRepository: BookingRepository by lazy {
-        FirebaseBookingRepository(firestore, auth)
+        FirebaseBookingRepository(firestore, auth) {
+            context.getSharedPreferences(
+                CheckInRepository.SESSION_PREFS, Context.MODE_PRIVATE
+            ).getString(CheckInRepository.LAST_ACCOUNT, null)
+        }
     }
 
     val adminRepository: AdminRepository by lazy {
@@ -71,6 +78,10 @@ class AppContainer(context: Context) {
     val notificationRepository: NotificationRepository by lazy { FirebaseNotificationRepository(firestore) }
 
     val checkInClaimRepository: CheckInClaimRepository by lazy { CheckInClaimRepository() }
+
+    val appealRepository: AppealRepository by lazy {
+        FirebaseAppealRepository(firestore, FirebaseFunctions.getInstance("asia-southeast1"), pendingAppealDao)
+    }
 
     // Secure check-in: event secrets, session log, check-ins (R3, R4)
     val attendanceRepository: AttendanceRepository by lazy {
@@ -91,10 +102,13 @@ class AppContainer(context: Context) {
         appDatabase.checkInDao()
     }
 
+    val pendingAppealDao by lazy { appDatabase.pendingAppealDao() }
+
     // Repository for saving and retrieving offline check-ins
     val checkInRepository: CheckInRepository by lazy {
         CheckInRepository(
             dao = checkInDao,
+            context = context.applicationContext,
             auth = auth
         )
     }

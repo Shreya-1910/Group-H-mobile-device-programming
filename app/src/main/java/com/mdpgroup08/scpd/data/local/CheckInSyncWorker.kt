@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.mdpgroup08.scpd.ScpdApplication
 import com.mdpgroup08.scpd.data.model.Attendance
 import com.mdpgroup08.scpd.data.model.AttendanceMethod
@@ -13,8 +14,23 @@ import java.util.concurrent.TimeUnit
 class CheckInSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as? ScpdApplication)?.container ?: return Result.failure()
-        val accountId = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.retry()
         val dao = container.checkInDao
+        val appealDao = container.pendingAppealDao
+        val accountId = FirebaseAuth.getInstance().currentUser?.uid
+        if (accountId == null) {
+            val waitingAccount = (dao.getPendingAccountIds() + appealDao.pendingAccountIds()).firstOrNull() ?: return Result.success()
+            applicationContext.getSharedPreferences(
+                com.mdpgroup08.scpd.data.repository.CheckInRepository.SESSION_PREFS,
+                Context.MODE_PRIVATE
+            ).edit().putString(com.mdpgroup08.scpd.data.repository.CheckInRepository.REAUTH_ACCOUNT, waitingAccount).apply()
+            return Result.retry()
+        }
+        try {
+            container.appealRepository.syncPending(accountId)
+        } catch (e: Exception) {
+            android.util.Log.w("SCPD-Sync", "Queued appeal upload failed", e)
+            return Result.retry()
+        }
         val pending = dao.getNotUploaded(accountId)
         if (pending.isEmpty()) return Result.success()
         var retryNeeded = false
@@ -43,12 +59,24 @@ class CheckInSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
                         online = record.onlineAtScan,
                         submittedAt = record.submittedAt,
                         signature = record.signature,
-                        keyId = record.keyId
+                        keyId = record.keyId,
+                        sessionExpiredOver30Days = record.sessionExpiredOver30Days
                     )
                 )
                 dao.markUploaded(record.id, System.currentTimeMillis())
             } catch (e: Exception) {
                 android.util.Log.w("SCPD-Sync", "Offline check-in upload failed", e)
+                val authExpired = generateSequence(e as Throwable?) { it.cause }.any {
+                    it is FirebaseFirestoreException && it.code == FirebaseFirestoreException.Code.UNAUTHENTICATED
+                }
+                if (authExpired) {
+                    dao.updateStatus(record.id, CheckInStatus.PENDING, "Sign in again to sync this check-in.")
+                    applicationContext.getSharedPreferences(
+                        com.mdpgroup08.scpd.data.repository.CheckInRepository.SESSION_PREFS,
+                        Context.MODE_PRIVATE
+                    ).edit().putString(com.mdpgroup08.scpd.data.repository.CheckInRepository.REAUTH_ACCOUNT, accountId).apply()
+                    return Result.retry()
+                }
                 val attempts = record.attemptCount + 1
                 if (attempts >= MAX_FAST_ATTEMPTS) {
                     dao.markCouldntSync(record.id, "Couldn't sync. We'll keep trying; tap Retry if needed.")

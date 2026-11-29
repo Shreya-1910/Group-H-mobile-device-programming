@@ -3,6 +3,7 @@ package com.mdpgroup08.scpd.data.repository
 
 import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteFullException
+import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
 import com.mdpgroup08.scpd.data.local.CheckInDao
 import com.mdpgroup08.scpd.data.local.CheckInMethod
@@ -28,8 +29,40 @@ sealed interface SaveCheckInResult {
 
 class CheckInRepository(
     private val dao: CheckInDao,
+    private val context: Context,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
 ) {
+
+    private val sessionPrefs get() = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+
+    fun rememberAccount(accountId: String) {
+        if (accountId.isNotBlank()) sessionPrefs.edit().putString(LAST_ACCOUNT, accountId).apply()
+    }
+
+    fun onAuthenticated(accountId: String, now: Long) {
+        if (accountId.isBlank()) return
+        sessionPrefs.edit()
+            .putString(LAST_ACCOUNT, accountId)
+            .putLong(LAST_SIGN_IN_AT, now)
+            .remove(SESSION_EXPIRED_SINCE)
+            .apply()
+    }
+
+    fun lastKnownAccountId(): String? = sessionPrefs.getString(LAST_ACCOUNT, null)
+
+    fun markSessionExpired(now: Long) {
+        if (!sessionPrefs.contains(SESSION_EXPIRED_SINCE)) {
+            val lastSignIn = sessionPrefs.getLong(LAST_SIGN_IN_AT, 0L).takeIf { it > 0 } ?: now
+            sessionPrefs.edit().putLong(SESSION_EXPIRED_SINCE, lastSignIn).apply()
+        }
+    }
+
+    fun sessionExpiredForOver30Days(now: Long): Boolean {
+        val expiredSince = sessionPrefs.getLong(SESSION_EXPIRED_SINCE, 0L)
+        return expiredSince > 0 && now - expiredSince >= THIRTY_DAYS_MS
+    }
+
+    fun observeOtherAccountWaitingCount(accountId: String) = dao.observeOtherAccountWaitingCount(accountId)
 
     fun observeMyCheckIns(accountId: String) = dao.observeAll(accountId)
 
@@ -50,6 +83,12 @@ class CheckInRepository(
     suspend fun resetFailedForRetry(accountId: String) = dao.resetFailedForRetry(accountId)
 
     companion object {
+        const val SESSION_PREFS = "scpd_checkin_session"
+        const val LAST_ACCOUNT = "last_account_id"
+        const val REAUTH_ACCOUNT = "reauth_account_id"
+        const val LAST_SIGN_IN_AT = "last_sign_in_at"
+        const val SESSION_EXPIRED_SINCE = "session_expired_since"
+        private const val THIRTY_DAYS_MS = 30L * 24 * 60 * 60 * 1000
         private val SYNC_DEADLINE_MS =
             TimeUnit.HOURS.toMillis(72)
     }
@@ -107,9 +146,14 @@ class CheckInRepository(
     suspend fun saveCheckInOffline(
         checkIn: Attendance,
         syncDeadlineAt: Long? = null,
-        eventTitle: String = "Event"
+        eventTitle: String = "Event",
+        accountId: String? = null,
+        sessionExpiredOver30Days: Boolean = false
     ): SaveCheckInResult {
-        val uid = auth.currentUser?.uid ?: return SaveCheckInResult.NotLoggedIn
+        val uid = accountId ?: auth.currentUser?.uid ?: lastKnownAccountId() ?: return SaveCheckInResult.NotLoggedIn
+        if (auth.currentUser?.uid != null && auth.currentUser?.uid != uid) {
+            return SaveCheckInResult.Failed("These check-ins belong to a different account. Sign in to that account to sync them.")
+        }
         if (checkIn.eventId.isBlank() || checkIn.signature.isNullOrBlank()) {
             return SaveCheckInResult.Failed("The signed check-in is incomplete.")
         }
@@ -141,6 +185,7 @@ class CheckInRepository(
 
             reason = null,
             signature = checkIn.signature,
+            sessionExpiredOver30Days = sessionExpiredOver30Days,
 
             attemptCount = 0,
             lastAttemptAt = null,
@@ -154,6 +199,7 @@ class CheckInRepository(
 
         return try {
             dao.insert(record)
+            rememberAccount(uid)
 
             SaveCheckInResult.Saved(record)
 
@@ -167,10 +213,13 @@ class CheckInRepository(
             SaveCheckInResult.Failed("Not saved: your phone storage is full. Free up space and scan again.")
 
         } catch (e: Exception) {
-
-            SaveCheckInResult.Failed(
-                e.message ?: "Unable to save check-in."
-            )
+            val failureText = generateSequence(e as Throwable?) { it.cause }
+                .mapNotNull { it.message }
+                .joinToString(" ")
+            if (failureText.contains("disk", ignoreCase = true) || failureText.contains("full", ignoreCase = true)) {
+                SaveCheckInResult.Failed("Not saved: your phone storage is full. Free up space and scan again.")
+            } else SaveCheckInResult.Failed(e.message ?: "Unable to save check-in.")
         }
     }
+
 }

@@ -43,6 +43,8 @@ data class CheckInRecord(
     @ColumnInfo(defaultValue = "0") val submittedAt: Long = 0,
     val keyId: String? = null,
 
+    @ColumnInfo(defaultValue = "0") val sessionExpiredOver30Days: Boolean = false,
+
     val status: CheckInStatus,
 
     val reason: String? = null,

@@ -61,6 +61,8 @@ data class StudentCheckInUiState(
     /** R3-S2: the camera is open, looking for the organiser's QR code. */
     val scanning: Boolean = false,
     val localRecords: List<CheckInRecord> = emptyList(),
+    val serverRecords: List<Attendance> = emptyList(),
+    val otherAccountWaitingCount: Int = 0,
     val claimSubmitting: Boolean = false,
     val claimMessage: String? = null,
     val claimError: String? = null
@@ -109,10 +111,23 @@ class StudentCheckInViewModel(
         }
         loadEvents()
         viewModelScope.launch {
-            val uid = authRepository.currentUserId() ?: return@launch
+            val uid = authRepository.currentUserId() ?: checkInRepository.lastKnownAccountId() ?: return@launch
+            authRepository.currentUserId()?.let(checkInRepository::rememberAccount)
             checkInRepository.observeMyCheckIns(uid).collect { records ->
                 _uiState.update { it.copy(localRecords = records) }
             }
+        }
+        viewModelScope.launch {
+            val uid = authRepository.currentUserId() ?: return@launch
+            checkInRepository.observeOtherAccountWaitingCount(uid).collect { count ->
+                _uiState.update { it.copy(otherAccountWaitingCount = count) }
+            }
+        }
+        viewModelScope.launch {
+            val uid = authRepository.currentUserId() ?: return@launch
+            attendanceRepository.observeMyCheckIns(uid)
+                .catch { error -> android.util.Log.w("SCPD-CheckIn", "Couldn't load attendance history", error) }
+                .collect { records -> _uiState.update { it.copy(serverRecords = records) } }
         }
     }
 
@@ -138,9 +153,11 @@ class StudentCheckInViewModel(
     }
 
     fun select(event: Event) {
-        val local = _uiState.value.localRecords.firstOrNull { it.eventId == event.id }
+        val state = _uiState.value
+        val local = state.localRecords.firstOrNull { it.eventId == event.id }
+        val remote = state.serverRecords.firstOrNull { it.eventId == event.id }
         _uiState.update {
-            it.copy(selected = event, code = "", formatError = null, checkIn = local?.toAttendance(), slowToConfirm = false, scanning = false, error = null)
+            it.copy(selected = event, code = "", formatError = null, checkIn = local?.toAttendance() ?: remote, slowToConfirm = false, scanning = false, error = null)
         }
         watchJob?.cancel()
         watchJob = viewModelScope.launch {
@@ -293,7 +310,11 @@ class StudentCheckInViewModel(
     /** R4-S17 AC4: register this phone's check-in key early, so it's ready before the first check-in. */
     private fun registerKey() {
         viewModelScope.launch {
-            val uid = authRepository.currentUserId() ?: return@launch
+            val uid = authRepository.currentUserId() ?: checkInRepository.lastKnownAccountId()
+            if (uid == null) {
+                _uiState.update { it.copy(checking = false, error = "Connect to the internet and sign in before checking in on this phone.") }
+                return@launch
+            }
             // Keystore work is slow on some phones, so it runs off the main thread
             val publicKey = withContext(Dispatchers.Default) { keyStore.publicKey() } ?: return@launch
             attendanceRepository.registerDeviceKey(
@@ -312,11 +333,18 @@ class StudentCheckInViewModel(
         lastSubmittedAt = clock()
         _uiState.update { it.copy(checking = true, slowToConfirm = false, error = null) }
         viewModelScope.launch {
-            val uid = authRepository.currentUserId()
-            if (uid == null) {
-                _uiState.update { it.copy(checking = false, error = "You're signed out. Log in again, then check in.") }
+            val activeUid = authRepository.currentUserId()
+            if (activeUid == null && networkMonitor.isOnline.value) {
+                _uiState.update { it.copy(checking = false, error = "Your sign-in expired. Log in again to check in and sync saved records.") }
                 return@launch
             }
+            if (activeUid == null) checkInRepository.markSessionExpired(clock())
+            val uid = activeUid ?: checkInRepository.lastKnownAccountId()
+            if (uid == null) {
+                _uiState.update { it.copy(checking = false, error = "Connect to the internet and sign in before checking in on this phone.") }
+                return@launch
+            }
+            val sessionExpiredOver30Days = activeUid == null && checkInRepository.sessionExpiredForOver30Days(clock())
             val name = try { authRepository.currentUser()?.name } catch (e: Exception) { null }
             val phoneId = deviceId()
             val unsigned = Attendance(
@@ -329,7 +357,7 @@ class StudentCheckInViewModel(
                 sixDigits = sixDigits,
                 qrCounter = qrCounter,
                 qrSignature = qrSignature,
-                online = networkMonitor.isOnline.value,
+                online = activeUid != null && networkMonitor.isOnline.value,
                 submittedAt = lastSubmittedAt
             )
             // R4-S17 AC4, R3-S10 AC2: sign with this phone's Keystore key, and register the key once.
@@ -339,9 +367,7 @@ class StudentCheckInViewModel(
                 _uiState.update { it.copy(checking = false, error = "Connect to the internet once to set up check-in on this phone.") }
                 return@launch
             }
-            if (publicKey != null && keyId != null) {
-                attendanceRepository.registerDeviceKey(uid, DeviceKey(publicKey, keyId, phoneId))
-            }
+            attendanceRepository.registerDeviceKey(uid, DeviceKey(publicKey, keyId, phoneId))
             if (!networkMonitor.isOnline.value) {
                 val registered = attendanceRepository.deviceKey(uid)
                 if (registered?.keyId != keyId || registered.deviceId != phoneId) {
@@ -354,7 +380,10 @@ class StudentCheckInViewModel(
                 keyId = keyId
             )
             val deadline = CheckInWindow.syncDeadline(event.endTime)
-            val saved = checkInRepository.saveCheckInOffline(signed, syncDeadlineAt = deadline, eventTitle = event.title)
+            val saved = checkInRepository.saveCheckInOffline(
+                signed, syncDeadlineAt = deadline, eventTitle = event.title,
+                accountId = uid, sessionExpiredOver30Days = sessionExpiredOver30Days
+            )
             when (saved) {
                 is SaveCheckInResult.Saved -> Unit
                 SaveCheckInResult.AlreadyExists -> {

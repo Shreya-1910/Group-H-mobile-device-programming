@@ -43,7 +43,9 @@ data class Attendance(
     val manualReason: String? = null,
     /** Signature by the student phone's Keystore key, and which key made it (R4-S17 AC4). */
     val signature: String? = null,
-    val keyId: String? = null
+    val keyId: String? = null,
+    /** R4-S11 EX3: very old offline session expiry requires admin review. */
+    val sessionExpiredOver30Days: Boolean = false
 ) {
     /** The text the student's phone signed; rebuilt on the club side to check it. */
     fun signedPayload(): String = com.mdpgroup08.scpd.data.attendance.CheckInSigner.payload(

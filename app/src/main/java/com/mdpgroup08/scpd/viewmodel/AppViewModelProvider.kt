@@ -17,7 +17,8 @@ object AppViewModelProvider {
 
         initializer {
             LoginViewModel(
-                scpdApplication().container.authRepository
+                scpdApplication().container.authRepository,
+                scpdApplication().container.checkInRepository
             )
         }
 
@@ -29,7 +30,8 @@ object AppViewModelProvider {
 
         initializer {
             SessionViewModel(
-                scpdApplication().container.authRepository
+                scpdApplication().container.authRepository,
+                scpdApplication().applicationContext
             )
         }
 
@@ -58,7 +60,8 @@ object AppViewModelProvider {
 
             AdminViewModel(
                 c.adminRepository,
-                c.authRepository
+                c.authRepository,
+                c.appealRepository
             )
         }
 
@@ -107,7 +110,10 @@ object AppViewModelProvider {
 
         initializer {
             val c = scpdApplication().container
-            StudentEventsViewModel(c.bookingRepository, c.eventRepository, c.networkMonitor)
+            StudentEventsViewModel(
+                c.bookingRepository, c.eventRepository, c.networkMonitor,
+                attendanceRepository = c.attendanceRepository, authRepository = c.authRepository
+            )
         }
 
         initializer {
@@ -123,6 +129,11 @@ object AppViewModelProvider {
         initializer {
             val c = scpdApplication().container
             NotificationsViewModel(c.authRepository, c.notificationRepository)
+        }
+
+        initializer {
+            val c = scpdApplication().container
+            AppealViewModel(c.authRepository, c.appealRepository, c.networkMonitor, scpdApplication().applicationContext)
         }
 
         // ---- Secure check-in (R3, R4) ----

@@ -41,7 +41,8 @@ object CheckInVerifier {
         /** This phone already checked in a different student for this event (R3-S10 AC1). */
         val deviceUsedByAnotherStudent: Boolean,
         /** Result of the device-key signature check (R4-S17 AC2/AC4, R3-S10 AC2). */
-        val signature: CheckInSigner.Check = CheckInSigner.Check.VALID
+        val signature: CheckInSigner.Check = CheckInSigner.Check.VALID,
+        val sessionExpiredOver30Days: Boolean = false
     )
 
     enum class Reason(val message: String, val nextStep: String) {
@@ -60,7 +61,8 @@ object CheckInVerifier {
         WAITING_FOR_SESSION_LOG("Waiting for session log", "This is checked again when the organiser's phone syncs."),
         TAMPERED("This check-in was changed after it was made", "Your account was flagged for review. Check in with the code shown now."),
         NOT_REGISTERED_PHONE("This isn't your registered phone", "Check in on the phone you registered with."),
-        KEY_UNAVAILABLE("Phone check-in key not available", "Sent to the s-CPD admin for review.")
+        KEY_UNAVAILABLE("Phone check-in key not available", "Sent to the s-CPD admin for review."),
+        SESSION_EXPIRED("Sign-in expired more than 30 days ago", "Sent to the s-CPD admin for review before points are awarded.")
     }
 
     sealed interface Result {
@@ -116,6 +118,8 @@ object CheckInVerifier {
                 ?: return Result.NeedsReview(Reason.WAITING_FOR_SESSION_LOG, counter)
             if (counter !in log) return Result.NeedsReview(Reason.NOT_IN_SESSION_LOG, counter)
         }
+
+        if (ctx.sessionExpiredOver30Days) return Result.NeedsReview(Reason.SESSION_EXPIRED, counter)
 
         // R3-S11, R4-S7: unbooked check-ins are held for the club to decide.
         if (!ctx.hasBooking) return Result.NeedsReview(Reason.NO_BOOKING, counter)

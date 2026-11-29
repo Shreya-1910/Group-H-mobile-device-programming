@@ -6,6 +6,7 @@ import com.mdpgroup08.scpd.data.model.UserRole
 import com.mdpgroup08.scpd.data.repository.AuthRepository
 import com.mdpgroup08.scpd.data.repository.SignInError
 import com.mdpgroup08.scpd.data.repository.SignInException
+import com.mdpgroup08.scpd.data.repository.CheckInRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +37,8 @@ data class LoginUiState(
 
 
 class LoginViewModel(
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val checkInRepository: CheckInRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LoginUiState())
@@ -46,6 +48,7 @@ class LoginViewModel(
         // If the user is already signed in, skip the login screen
         viewModelScope.launch {
             val role = authRepository.currentUserRole()
+            authRepository.currentUserId()?.let { checkInRepository?.onAuthenticated(it, System.currentTimeMillis()) }
             _uiState.update { it.copy(isCheckingSession = false, signedInRole = role) }
         }
     }
@@ -73,6 +76,7 @@ class LoginViewModel(
         viewModelScope.launch {
             try {
                 val role = authRepository.signIn(state.email, state.password)
+                authRepository.currentUserId()?.let { checkInRepository?.onAuthenticated(it, System.currentTimeMillis()) }
                 _uiState.update { it.copy(isLoading = false, signedInRole = role) }
             } catch (e: SignInException) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = messageFor(e.error)) }

@@ -37,7 +37,10 @@ fun NotificationsScreen(
             state.items.isEmpty() -> Text("No notifications yet. Credits, reversals and important updates will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(state.items, key = { it.id }) { item ->
-                    Card(Modifier.fillMaxWidth().clickable { onOpenTarget(item.target) }) {
+                    Card(Modifier.fillMaxWidth().clickable {
+                        if (!item.read) viewModel.markOpened(item.id)
+                        onOpenTarget(item.target)
+                    }) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(item.title, style = MaterialTheme.typography.titleMedium)
                             Text(item.message, style = MaterialTheme.typography.bodyMedium)

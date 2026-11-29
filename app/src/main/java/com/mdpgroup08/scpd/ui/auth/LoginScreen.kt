@@ -54,6 +54,7 @@ object LoginTags {
 fun LoginScreen(
     onSignedIn: (UserRole) -> Unit,
     onNavigateToRegister: () -> Unit = {},
+    sessionExpired: Boolean = false,
     viewModel: LoginViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -68,7 +69,9 @@ fun LoginScreen(
         }
     } else {
         LoginContent(
-            state = state,
+            state = if (sessionExpired && state.errorMessage == null) state.copy(
+                errorMessage = "Your sign-in expired. Log in again with the same account to sync saved check-ins."
+            ) else state,
             onEmailChange = viewModel::onEmailChange,
             onPasswordChange = viewModel::onPasswordChange,
             onLogin = viewModel::signIn,

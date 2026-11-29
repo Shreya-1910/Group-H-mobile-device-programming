@@ -21,7 +21,8 @@ import kotlinx.coroutines.tasks.await
  */
 class FirebaseBookingRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val fallbackAccountId: () -> String? = { null }
 ) : BookingRepository {
 
     private val events = db.collection("events")
@@ -145,7 +146,7 @@ class FirebaseBookingRepository(
     }
 
     override fun getMyBooking(eventId: String): Flow<Booking?> = callbackFlow {
-        val uid = myId()
+        val uid = myId() ?: fallbackAccountId()
         if (uid == null) {
             trySend(null)
             close()
@@ -158,9 +159,9 @@ class FirebaseBookingRepository(
         awaitClose { reg.remove() }
     }
 
-    /** The signed-in student's confirmed bookings, used for clash checks (R2-S7). */
+    /** The signed-in student's active and no-show bookings. Callers filter confirmed rows for clash checks. */
     override fun getMyBookings(): Flow<List<Booking>> = callbackFlow {
-        val uid = myId()
+        val uid = myId() ?: fallbackAccountId()
         if (uid == null) {
             trySend(emptyList())
             close()
@@ -168,10 +169,11 @@ class FirebaseBookingRepository(
         }
         val reg = bookings
             .whereEqualTo("studentId", uid)
-            .whereEqualTo("status", BookingStatus.CONFIRMED.name)
             .addSnapshotListener { snap, err ->
                 if (err != null) { close(err); return@addSnapshotListener }
-                trySend(snap?.toObjects(Booking::class.java).orEmpty())
+                trySend(snap?.toObjects(Booking::class.java).orEmpty().filter {
+                    it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.NO_SHOW
+                })
             }
         awaitClose { reg.remove() }
     }

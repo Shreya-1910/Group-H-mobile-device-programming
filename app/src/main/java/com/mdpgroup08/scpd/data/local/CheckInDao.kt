@@ -35,6 +35,12 @@ interface CheckInDao {
     @Query("SELECT * FROM check_in_records WHERE accountId = :accountId AND uploadedAt IS NULL AND status IN ('PENDING', 'SYNCING', 'COULDNT_SYNC') ORDER BY createdAt")
     suspend fun getNotUploaded(accountId: String): List<CheckInRecord>
 
+    @Query("SELECT DISTINCT accountId FROM check_in_records WHERE uploadedAt IS NULL AND status IN ('PENDING', 'SYNCING', 'COULDNT_SYNC')")
+    suspend fun getPendingAccountIds(): List<String>
+
+    @Query("SELECT COUNT(*) FROM check_in_records WHERE accountId != :accountId AND uploadedAt IS NULL AND status IN ('PENDING', 'SYNCING', 'COULDNT_SYNC')")
+    fun observeOtherAccountWaitingCount(accountId: String): Flow<Int>
+
     @Query("UPDATE check_in_records SET attemptCount = attemptCount + 1, lastAttemptAt = :attemptedAt WHERE id = :id")
     suspend fun recordAttempt(id: String, attemptedAt: Long)
 

@@ -13,5 +13,12 @@ data class Appeal(
     val reason: String = "",
     val status: AppealStatus = AppealStatus.PENDING,
     val decidedBy: String? = null,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val dueAt: Long = 0L,
+    val decidedAt: Long? = null,
+    val decisionReason: String? = null,
+    val eventId: String = "",
+    val eventTitle: String = "",
+    val points: Int = 0,
+    val locallyQueued: Boolean = false
 )

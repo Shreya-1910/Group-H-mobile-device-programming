@@ -100,7 +100,8 @@ class ClubCheckInProcessor(
                 it.studentId != checkIn.studentId && it.deviceId == checkIn.deviceId &&
                     it.deviceId.isNotBlank() && it.status == AttendanceStatus.VERIFIED
             },
-            signature = signatureCheck
+            signature = signatureCheck,
+            sessionExpiredOver30Days = checkIn.sessionExpiredOver30Days
         )
 
         val now = clock()

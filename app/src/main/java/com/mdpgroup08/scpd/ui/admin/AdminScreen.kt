@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mdpgroup08.scpd.data.model.AuditEntry
+import com.mdpgroup08.scpd.data.model.Appeal
 import com.mdpgroup08.scpd.viewmodel.AdminUiState
 import com.mdpgroup08.scpd.viewmodel.AdminViewModel
 import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
@@ -56,6 +57,7 @@ fun AdminScreen(
         TabRow(selectedTabIndex = selectedTab) {
             Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Admin Tools") })
             Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Audit Log") })
+            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Appeals (${state.appeals.size})") })
         }
 
         when (selectedTab) {
@@ -74,6 +76,59 @@ fun AdminScreen(
                 onRunDailyCheck = viewModel::runDailyGraduationCheck
             )
             1 -> AuditLogContent(logs = state.auditLogs)
+            2 -> AppealQueueContent(
+                appeals = state.appeals,
+                notes = state.appealDecisionNotes,
+                error = state.errorMessage,
+                onNoteChange = viewModel::onAppealDecisionReason,
+                onDecide = viewModel::decideAppeal
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppealQueueContent(
+    appeals: List<Appeal>,
+    notes: Map<String, String>,
+    error: String?,
+    onNoteChange: (String, String) -> Unit,
+    onDecide: (String, Boolean) -> Unit
+) {
+    val dateFormat = remember { SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()) }
+    if (appeals.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Text("No pending appeals.")
+        }
+    } else {
+        LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+            items(appeals, key = { it.id }) { appeal ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${appeal.targetType} appeal · ${appeal.eventTitle.ifBlank { appeal.eventId }}", fontWeight = FontWeight.Bold)
+                        Text("Student: ${appeal.studentId}")
+                        Text("Submitted: ${dateFormat.format(Date(appeal.createdAt))}")
+                        Text(
+                            if (System.currentTimeMillis() > appeal.dueAt) "OVERDUE · due ${dateFormat.format(Date(appeal.dueAt))}"
+                            else "Due ${dateFormat.format(Date(appeal.dueAt))}",
+                            color = if (System.currentTimeMillis() > appeal.dueAt) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text("Student note: ${appeal.reason}")
+                        OutlinedTextField(
+                            value = notes[appeal.id].orEmpty(),
+                            onValueChange = { onNoteChange(appeal.id, it) },
+                            label = { Text("Decision reason") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { onDecide(appeal.id, true) }, modifier = Modifier.weight(1f)) { Text("Accept") }
+                            OutlinedButton(onClick = { onDecide(appeal.id, false) }, modifier = Modifier.weight(1f)) { Text("Decline") }
+                        }
+                    }
+                }
+            }
         }
     }
 }

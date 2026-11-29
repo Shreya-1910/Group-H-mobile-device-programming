@@ -106,6 +106,9 @@ interface AttendanceRepository {
 
     fun observeMyCheckIn(eventId: String, studentId: String): Flow<Attendance?>
 
+    /** All check-ins for a student, including records recovered from Firebase after reinstall. */
+    fun observeMyCheckIns(studentId: String): Flow<List<Attendance>>
+
     // ---- Device keys (R4-S17, R3-S10) ----
 
     /** The student's registered key, or null if none. Cached per run by the caller. */
@@ -345,7 +348,8 @@ class FirebaseAttendanceRepository(
             "decidedAt" to null,
             "decidedBy" to null,
             "signature" to checkIn.signature,
-            "keyId" to checkIn.keyId
+            "keyId" to checkIn.keyId,
+            "sessionExpiredOver30Days" to checkIn.sessionExpiredOver30Days
         )
 
     override suspend fun deviceKey(studentId: String): DeviceKey? = try {
@@ -388,6 +392,15 @@ class FirebaseAttendanceRepository(
             if (err != null) { close(err); return@addSnapshotListener }
             trySend(if (snap?.exists() == true) snap.toObject(Attendance::class.java) else null)
         }
+        awaitClose { reg.remove() }
+    }.keepListening()
+
+    override fun observeMyCheckIns(studentId: String): Flow<List<Attendance>> = callbackFlow {
+        val reg = checkIns.whereEqualTo("studentId", studentId)
+            .addSnapshotListener { snap, err ->
+                if (err != null) { close(err); return@addSnapshotListener }
+                trySend(snap?.toObjects(Attendance::class.java).orEmpty().sortedByDescending { it.submittedAt })
+            }
         awaitClose { reg.remove() }
     }.keepListening()
 

@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mdpgroup08.scpd.data.attendance.ReviewRules
 import com.mdpgroup08.scpd.data.model.AttendanceStatus
+import com.mdpgroup08.scpd.data.model.AppealStatus
 import com.mdpgroup08.scpd.ui.components.CenteredContent
 import com.mdpgroup08.scpd.ui.components.ErrorWithRetry
 import com.mdpgroup08.scpd.ui.components.OfflineBanner
@@ -50,6 +51,7 @@ import com.mdpgroup08.scpd.ui.components.QrScanner
 import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
 import com.mdpgroup08.scpd.viewmodel.StudentCheckInUiState
 import com.mdpgroup08.scpd.viewmodel.StudentCheckInViewModel
+import com.mdpgroup08.scpd.viewmodel.AppealViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,7 +59,8 @@ import java.util.Locale
 /** Student Check-in tab (R3-S2, R3-S3, R3-S4). */
 @Composable
 fun StudentCheckInScreen(
-    viewModel: StudentCheckInViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    viewModel: StudentCheckInViewModel = viewModel(factory = AppViewModelProvider.Factory),
+    appealViewModel: AppealViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val time = remember { SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()) }
@@ -67,8 +70,16 @@ fun StudentCheckInScreen(
             OfflineBanner("You're offline. Check-ins are saved on your phone and checked when you reconnect.")
             Spacer(Modifier.height(8.dp))
         }
+        if (state.otherAccountWaitingCount > 0) {
+            Text(
+                "${state.otherAccountWaitingCount} offline check-in(s) belong to another account. Sign in with that account to sync them; they have not been uploaded here.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         if (state.selected == null) EventPicker(state, time, viewModel)
-        else CodeEntry(state, time, viewModel)
+        else CodeEntry(state, time, viewModel, appealViewModel)
     }
 }
 
@@ -82,10 +93,15 @@ private fun EventPicker(state: StudentCheckInUiState, time: SimpleDateFormat, vi
         state.loadError != null -> ErrorWithRetry(state.loadError!!, onRetry = viewModel::loadEvents)
         state.events.isEmpty() -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Text("No booked events to check in to. Book an event in the Marketplace first.") }
-            if (state.localRecords.isNotEmpty()) {
+            if (state.localRecords.isNotEmpty() || state.serverRecords.isNotEmpty()) {
                 item { Text("My attendance", style = MaterialTheme.typography.titleLarge) }
                 items(state.localRecords, key = { "record_${it.id}" }) { record ->
                     LocalAttendanceCard(record, time, viewModel::retrySync)
+                }
+                val localIds = state.localRecords.map { it.id }.toSet()
+                val recoveredRecords = state.serverRecords.filterNot { it.id in localIds }
+                items(recoveredRecords, key = { "server_${it.id}" }) { attendance ->
+                    ServerAttendanceCard(attendance, time)
                 }
             }
             item { MissingClaimForm(state, viewModel) }
@@ -124,13 +140,33 @@ private fun EventPicker(state: StudentCheckInUiState, time: SimpleDateFormat, vi
                     }
                 }
             }
-            if (state.localRecords.isNotEmpty()) {
+            if (state.localRecords.isNotEmpty() || state.serverRecords.isNotEmpty()) {
                 item { Text("My attendance", style = MaterialTheme.typography.titleLarge) }
                 items(state.localRecords, key = { "record_${it.id}" }) { record ->
                     LocalAttendanceCard(record, time, viewModel::retrySync)
                 }
+                val localIds = state.localRecords.map { it.id }.toSet()
+                val recoveredRecords = state.serverRecords.filterNot { it.id in localIds }
+                items(recoveredRecords, key = { "server_${it.id}" }) { attendance ->
+                    ServerAttendanceCard(attendance, time)
+                }
             }
             item { MissingClaimForm(state, viewModel) }
+        }
+    }
+}
+
+@Composable
+private fun ServerAttendanceCard(
+    attendance: com.mdpgroup08.scpd.data.model.Attendance,
+    time: SimpleDateFormat
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Event ${attendance.eventId}", style = MaterialTheme.typography.titleMedium)
+            Text(time.format(Date(attendance.submittedAt)), style = MaterialTheme.typography.bodySmall)
+            Text(attendance.status.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.primary)
+            attendance.reason?.let { Text(it) }
         }
     }
 }
@@ -187,9 +223,11 @@ private fun MissingClaimForm(state: StudentCheckInUiState, viewModel: StudentChe
 }
 
 @Composable
-private fun CodeEntry(state: StudentCheckInUiState, time: SimpleDateFormat, viewModel: StudentCheckInViewModel) {
+private fun CodeEntry(state: StudentCheckInUiState, time: SimpleDateFormat, viewModel: StudentCheckInViewModel, appealViewModel: AppealViewModel) {
     val event = state.selected ?: return
     val checkIn = state.checkIn
+    val appealState by appealViewModel.uiState.collectAsStateWithLifecycle()
+    var appealNote by remember(checkIn?.id) { mutableStateOf("") }
     val context = LocalContext.current
     // Verified, or a final rejection by the organiser: no new code, the student appeals instead
     val canTryAgain = checkIn?.status != AttendanceStatus.VERIFIED &&
@@ -253,7 +291,31 @@ private fun CodeEntry(state: StudentCheckInUiState, time: SimpleDateFormat, view
                     }
                 }
             }
+            val appeal = appealState.appeals.firstOrNull { it.targetType == "ATTENDANCE" && it.targetId == c.id }
+            if (appeal != null || (c.status == AttendanceStatus.REJECTED && ReviewRules.isFinalRejection(c.status.name, c.nextStep))) {
+                if (appeal == null) {
+                    OutlinedTextField(
+                        value = appealNote,
+                        onValueChange = { if (it.length <= 500) appealNote = it },
+                        label = { Text("Appeal note (up to 500 characters)") },
+                        modifier = Modifier.fillMaxWidth(), minLines = 2
+                    )
+                    Button(
+                        onClick = { appealViewModel.submit("ATTENDANCE", c.id, appealNote) },
+                        enabled = appealState.submittingTarget != "ATTENDANCE:${c.id}",
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (appealState.submittingTarget == "ATTENDANCE:${c.id}") "Sending…" else "Appeal to s-CPD admin") }
+                } else {
+                    Text("Appeal status: ${if (appeal.locallyQueued) "saved on this phone · waiting to send" else appeal.status.name.lowercase()}${appeal.decisionReason?.let { " · $it" }.orEmpty()}")
+                    if (appeal.status == AppealStatus.PENDING && System.currentTimeMillis() > appeal.dueAt) {
+                        Text("Your appeal is taking longer than expected.", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
         }
+
+        appealState.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        appealState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         state.error?.let {
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("checkInError"))

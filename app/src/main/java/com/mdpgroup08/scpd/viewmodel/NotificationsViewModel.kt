@@ -34,10 +34,11 @@ class NotificationsViewModel(
             }
             repository.observeForUser(uid).collect { items ->
                 _uiState.value = NotificationsUiState(isLoading = false, items = items)
-                items.filterNot { it.read }.forEach { item ->
-                    runCatching { repository.markRead(item.id) }
-                }
             }
         }
+    }
+
+    fun markOpened(id: String) {
+        viewModelScope.launch { runCatching { repository.markRead(id) } }
     }
 }

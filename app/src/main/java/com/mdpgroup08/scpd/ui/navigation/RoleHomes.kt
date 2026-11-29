@@ -40,12 +40,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import android.os.StatFs
+import android.content.Intent
+import android.provider.Settings
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -72,12 +76,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.messaging.FirebaseMessaging
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
 import com.mdpgroup08.scpd.viewmodel.StudentRemindersViewModel
 import com.mdpgroup08.scpd.viewmodel.NotificationsViewModel
+import com.mdpgroup08.scpd.viewmodel.AppealViewModel
 import com.mdpgroup08.scpd.ui.student.StudentEventsScreen
 import com.mdpgroup08.scpd.ui.student.NotificationsScreen
 import com.mdpgroup08.scpd.ScpdApplication
@@ -125,15 +135,25 @@ fun StudentHome(onLogOut: () -> Unit) {
     val container = (context.applicationContext as ScpdApplication).container
     val online by container.networkMonitor.isOnline.collectAsStateWithLifecycle()
     val notificationsViewModel: NotificationsViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    val appealViewModel: AppealViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val notifications by notificationsViewModel.uiState.collectAsStateWithLifecycle()
     var waitingCheckIns by remember { mutableIntStateOf(0) }
     var waitingCountLoaded by remember { mutableStateOf(false) }
     var couldntSyncCount by remember { mutableIntStateOf(0) }
     var showLogoutWarning by remember { mutableStateOf(false) }
+    var showNotificationsDisabledDialog by remember { mutableStateOf(false) }
     var syncRequested by remember { mutableStateOf(false) }
     var syncStarting by remember { mutableStateOf(false) }
     var syncError by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+            FirebaseFunctions.getInstance("asia-southeast1")
+                .getHttpsCallable("registerNotificationToken")
+                .call(mapOf("token" to token))
+        }
+    }
 
     LaunchedEffect(Unit) {
         val uid = container.authRepository.currentUserId()
@@ -172,7 +192,15 @@ fun StudentHome(onLogOut: () -> Unit) {
     viewModel<StudentRemindersViewModel>(factory = AppViewModelProvider.Factory)
 
     // Android 13+ asks before showing notifications
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) {
+            val prefs = context.getSharedPreferences("notification_prompt", android.content.Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("shown", false)) {
+                prefs.edit().putBoolean("shown", true).apply()
+                showNotificationsDisabledDialog = true
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -180,6 +208,21 @@ fun StudentHome(onLogOut: () -> Unit) {
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    if (showNotificationsDisabledDialog) {
+        AlertDialog(
+            onDismissRequest = { showNotificationsDisabledDialog = false },
+            title = { Text("Notifications are off") },
+            text = { Text("Important credits, reversals, and booking updates will remain in the in-app Notifications list, but you may miss alerts while away from the app.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showNotificationsDisabledDialog = false
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }) { Text("Open settings") }
+            },
+            dismissButton = { TextButton(onClick = { showNotificationsDisabledDialog = false }) { Text("Later") } }
+        )
     }
 
     Scaffold(
@@ -231,11 +274,11 @@ fun StudentHome(onLogOut: () -> Unit) {
 
             // R3-S2, R3-S3, R3-S4: check in with the organiser's 6-digit code
             composable("student_check_in") {
-                StudentCheckInScreen()
+                StudentCheckInScreen(appealViewModel = appealViewModel)
             }
 
             composable("student_points") {
-                PointsScreen(onBrowse = { tabNav.navigate("student_marketplace") })
+                PointsScreen(onBrowse = { tabNav.navigate("student_marketplace") }, appealViewModel = appealViewModel)
             }
 
             composable("student_notifications") {
@@ -300,7 +343,15 @@ private fun ConnectivityBanner() {
     val context = LocalContext.current
     val app = context.applicationContext as ScpdApplication
     val online by app.container.networkMonitor.isOnline.collectAsStateWithLifecycle()
-    val availableBytes = remember { StatFs(context.filesDir.path).availableBytes }
+    var availableBytes by remember { mutableLongStateOf(StatFs(context.filesDir.path).availableBytes) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) availableBytes = StatFs(context.filesDir.path).availableBytes
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     if (!online || availableBytes < 50L * 1024 * 1024) {
         Card(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
