@@ -16,6 +16,13 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -28,10 +35,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxWidth
+import android.os.StatFs
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -60,9 +74,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
 import com.mdpgroup08.scpd.viewmodel.StudentRemindersViewModel
+import com.mdpgroup08.scpd.viewmodel.NotificationsViewModel
 import com.mdpgroup08.scpd.ui.student.StudentEventsScreen
+import com.mdpgroup08.scpd.ui.student.NotificationsScreen
+import com.mdpgroup08.scpd.ScpdApplication
+import com.mdpgroup08.scpd.data.local.CheckInSyncScheduler
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 /** One bottom-bar tab. */
 data class Tab(
@@ -100,12 +121,57 @@ private val adminTabs = listOf(
 @Composable
 fun StudentHome(onLogOut: () -> Unit) {
     val tabNav = rememberNavController()
+    val context = LocalContext.current
+    val container = (context.applicationContext as ScpdApplication).container
+    val online by container.networkMonitor.isOnline.collectAsStateWithLifecycle()
+    val notificationsViewModel: NotificationsViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    val notifications by notificationsViewModel.uiState.collectAsStateWithLifecycle()
+    var waitingCheckIns by remember { mutableIntStateOf(0) }
+    var waitingCountLoaded by remember { mutableStateOf(false) }
+    var couldntSyncCount by remember { mutableIntStateOf(0) }
+    var showLogoutWarning by remember { mutableStateOf(false) }
+    var syncRequested by remember { mutableStateOf(false) }
+    var syncStarting by remember { mutableStateOf(false) }
+    var syncError by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        val uid = container.authRepository.currentUserId()
+        if (uid != null) {
+            launch {
+                container.checkInDao.observeWaitingCount(uid).collect {
+                    waitingCheckIns = it
+                    waitingCountLoaded = true
+                }
+            }
+            launch { container.checkInDao.observeCouldntSyncCount(uid).collect { couldntSyncCount = it } }
+        } else waitingCountLoaded = true
+    }
+    val requestLogout = {
+        if (!waitingCountLoaded) showLogoutWarning = true
+        else if (waitingCheckIns > 0) showLogoutWarning = true
+        else onLogOut()
+    }
+    LaunchedEffect(showLogoutWarning, waitingCountLoaded, waitingCheckIns) {
+        if (showLogoutWarning && waitingCountLoaded && waitingCheckIns == 0 && !syncRequested) {
+            showLogoutWarning = false
+            onLogOut()
+        }
+    }
+    LaunchedEffect(syncRequested, waitingCountLoaded, waitingCheckIns) {
+        if (syncRequested && waitingCountLoaded && waitingCheckIns == 0) onLogOut()
+    }
+    LaunchedEffect(syncRequested, couldntSyncCount) {
+        if (syncRequested && couldntSyncCount > 0) {
+            syncError = true
+            syncRequested = false
+        }
+    }
 
     // R4-S21: keep the 3-hour reminders in step with this student's bookings
     viewModel<StudentRemindersViewModel>(factory = AppViewModelProvider.Factory)
 
     // Android 13+ asks before showing notifications
-    val context = LocalContext.current
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -121,7 +187,16 @@ fun StudentHome(onLogOut: () -> Unit) {
             TopAppBar(
                 title = { Text("Student Portal") },
                 actions = {
-                    IconButton(onClick = onLogOut) {
+                    IconButton(onClick = { tabNav.navigate("student_notifications") }) {
+                        BadgedBox(badge = {
+                            if (notifications.unreadCount > 0) Badge { Text(notifications.unreadCount.toString()) }
+                        }) {
+                            Icon(Icons.Filled.Notifications, contentDescription = "Notifications")
+                        }
+                    }
+                    IconButton(onClick = {
+                        requestLogout()
+                    }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                             contentDescription = "Log out"
@@ -134,10 +209,12 @@ fun StudentHome(onLogOut: () -> Unit) {
             BottomBar(tabNav, studentTabs)
         }
     ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+        ConnectivityBanner()
         NavHost(
             tabNav,
             startDestination = studentTabs.first().route,
-            modifier = Modifier.padding(padding)
+            modifier = Modifier.weight(1f)
         ) {
             // R2-S1: browse approved events. Event details (R2-S3) come in task 5 part 3.
             composable("student_marketplace") {
@@ -158,11 +235,19 @@ fun StudentHome(onLogOut: () -> Unit) {
             }
 
             composable("student_points") {
-                PointsScreen()
+                PointsScreen(onBrowse = { tabNav.navigate("student_marketplace") })
+            }
+
+            composable("student_notifications") {
+                NotificationsScreen(onOpenTarget = { target ->
+                    tabNav.navigate(if (target == "student_my_events") target else "student_points") { launchSingleTop = true }
+                })
             }
 
             composable("student_profile") {
-                ComingSoonScreen("Profile", onLogOut = onLogOut)
+                ComingSoonScreen("Profile", onLogOut = {
+                    requestLogout()
+                })
             }
 
             // R2-S1, R2-S2: browse and search approved events
@@ -174,6 +259,57 @@ fun StudentHome(onLogOut: () -> Unit) {
             composable("student_event/{eventId}") {
                 EventDetailsScreen(onBack = { tabNav.popBackStack() })
             }
+        }
+        }
+    }
+
+    if (showLogoutWarning) {
+        AlertDialog(
+            onDismissRequest = { showLogoutWarning = false },
+            title = { Text("Check-ins still waiting to sync") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!waitingCountLoaded) Text("Checking for check-ins that are still waiting to sync…")
+                    else Text("You have $waitingCheckIns check-in${if (waitingCheckIns == 1) "" else "s"} not synced yet. Uninstalling or clearing app data will delete check-ins that are not synced.")
+                    if (!online) Text("Reconnect first. Your check-ins will stay on this phone.", color = MaterialTheme.colorScheme.error)
+                    if (syncError) Text("Couldn't sync. You're still signed in, and your check-ins are saved on this phone. Check your connection and retry.", color = MaterialTheme.colorScheme.error)
+                    else if (syncStarting || syncRequested) Text("Syncing… You will stay signed in if syncing fails.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = waitingCountLoaded && waitingCheckIns > 0 && online && !syncRequested && !syncStarting, onClick = {
+                    syncStarting = true
+                    scope.launch {
+                        container.authRepository.currentUserId()?.let { container.checkInRepository.resetFailedForRetry(it) }
+                        syncError = false
+                        syncStarting = false
+                        syncRequested = true
+                        CheckInSyncScheduler.enqueue(context)
+                    }
+                }) { Text(if (syncStarting || syncRequested) "Syncing" else if (syncError) "Retry sync" else "Sync now") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutWarning = false; syncRequested = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ConnectivityBanner() {
+    val context = LocalContext.current
+    val app = context.applicationContext as ScpdApplication
+    val online by app.container.networkMonitor.isOnline.collectAsStateWithLifecycle()
+    val availableBytes = remember { StatFs(context.filesDir.path).availableBytes }
+    if (!online || availableBytes < 50L * 1024 * 1024) {
+        Card(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            colors = CardDefaults.cardColors(containerColor = if (availableBytes < 50L * 1024 * 1024) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer)
+        ) {
+            Text(
+                if (availableBytes < 50L * 1024 * 1024) "Phone storage is low. Free space before check-in; unsynced check-ins are kept." else "You're offline. Saved information is available; changes sync when connected.",
+                Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }

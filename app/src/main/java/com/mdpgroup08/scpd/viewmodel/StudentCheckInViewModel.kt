@@ -1,5 +1,6 @@
 package com.mdpgroup08.scpd.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mdpgroup08.scpd.data.attendance.CheckInCodes
@@ -16,6 +17,12 @@ import com.mdpgroup08.scpd.data.repository.AttendanceRepository
 import com.mdpgroup08.scpd.data.repository.AuthRepository
 import com.mdpgroup08.scpd.data.repository.BookingRepository
 import com.mdpgroup08.scpd.data.repository.CheckInKeyStore
+import com.mdpgroup08.scpd.data.repository.CheckInRepository
+import com.mdpgroup08.scpd.data.repository.CheckInClaimRepository
+import com.mdpgroup08.scpd.data.repository.SaveCheckInResult
+import com.mdpgroup08.scpd.data.local.CheckInSyncScheduler
+import com.mdpgroup08.scpd.data.local.CheckInRecord
+import com.mdpgroup08.scpd.data.local.CheckInStatus
 import com.mdpgroup08.scpd.data.repository.DeviceKey
 import com.mdpgroup08.scpd.data.repository.EventRepository
 import com.mdpgroup08.scpd.data.validation.CheckInCodeLockoutManager
@@ -52,7 +59,11 @@ data class StudentCheckInUiState(
     /** True from tapping Check in until the answer for that code comes back. */
     val checking: Boolean = false,
     /** R3-S2: the camera is open, looking for the organiser's QR code. */
-    val scanning: Boolean = false
+    val scanning: Boolean = false,
+    val localRecords: List<CheckInRecord> = emptyList(),
+    val claimSubmitting: Boolean = false,
+    val claimMessage: String? = null,
+    val claimError: String? = null
 )
 
 /**
@@ -67,6 +78,9 @@ class StudentCheckInViewModel(
     private val authRepository: AuthRepository,
     private val networkMonitor: NetworkMonitor,
     private val deviceId: () -> String,
+    private val checkInRepository: CheckInRepository,
+    private val appContext: Context,
+    private val claimRepository: CheckInClaimRepository,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val lockout: CheckInCodeLockoutManager = CheckInCodeLockoutManager(),
     private val keyStore: CheckInKeyStore = CheckInKeyStore()
@@ -88,9 +102,18 @@ class StudentCheckInViewModel(
     init {
         registerKey()
         viewModelScope.launch {
-            networkMonitor.isOnline.collect { online -> _uiState.update { it.copy(isOnline = online) } }
+            networkMonitor.isOnline.collect { online ->
+                _uiState.update { it.copy(isOnline = online) }
+                if (online) CheckInSyncScheduler.enqueue(appContext)
+            }
         }
         loadEvents()
+        viewModelScope.launch {
+            val uid = authRepository.currentUserId() ?: return@launch
+            checkInRepository.observeMyCheckIns(uid).collect { records ->
+                _uiState.update { it.copy(localRecords = records) }
+            }
+        }
     }
 
     /** Booked, approved events that haven't finished, soonest first. */
@@ -115,8 +138,9 @@ class StudentCheckInViewModel(
     }
 
     fun select(event: Event) {
+        val local = _uiState.value.localRecords.firstOrNull { it.eventId == event.id }
         _uiState.update {
-            it.copy(selected = event, code = "", formatError = null, checkIn = null, slowToConfirm = false, scanning = false, error = null)
+            it.copy(selected = event, code = "", formatError = null, checkIn = local?.toAttendance(), slowToConfirm = false, scanning = false, error = null)
         }
         watchJob?.cancel()
         watchJob = viewModelScope.launch {
@@ -125,7 +149,25 @@ class StudentCheckInViewModel(
                 android.util.Log.w("SCPD-CheckIn", "Can't read my check-in", e)
                 _uiState.update { it.copy(checking = false, error = "Couldn't load your check-in status. Go back and open the event again.") }
             }.collect { checkIn ->
-                _uiState.update { it.copy(checkIn = checkIn) }
+                _uiState.update { state ->
+                    val keepLocalPending = checkIn == null &&
+                        state.checkIn?.status == AttendanceStatus.PENDING
+                    state.copy(checkIn = if (keepLocalPending) state.checkIn else checkIn)
+                }
+                if (checkIn != null) {
+                    runCatching {
+                        checkInRepository.updateRemoteStatus(
+                            event.id, checkIn.studentId,
+                            when (checkIn.status) {
+                                AttendanceStatus.PENDING -> CheckInStatus.PENDING
+                                AttendanceStatus.VERIFIED -> CheckInStatus.VERIFIED
+                                AttendanceStatus.REJECTED -> CheckInStatus.REJECTED
+                                AttendanceStatus.NEEDS_REVIEW -> CheckInStatus.NEEDS_REVIEW
+                            },
+                            checkIn.reason
+                        )
+                    }
+                }
                 if (checkIn != null && checkIn.submittedAt == lastSubmittedAt &&
                     checkIn.status != AttendanceStatus.PENDING
                 ) {
@@ -148,6 +190,48 @@ class StudentCheckInViewModel(
         watchJob?.cancel()
         slowJob?.cancel()
         _uiState.update { it.copy(selected = null, checkIn = null, code = "", formatError = null) }
+    }
+
+    fun syncNow() {
+        if (!networkMonitor.isOnline.value) {
+            _uiState.update { it.copy(error = "You are offline. Your check-ins are safe on this phone.") }
+            return
+        }
+        viewModelScope.launch {
+            authRepository.currentUserId()?.let { checkInRepository.resetFailedForRetry(it) }
+            CheckInSyncScheduler.enqueue(appContext)
+            _uiState.update { it.copy(error = null) }
+        }
+    }
+
+    fun retrySync() = syncNow()
+
+    fun submitMissingClaim(eventId: String, note: String) {
+        if (_uiState.value.claimSubmitting) return
+        if (!networkMonitor.isOnline.value) {
+            _uiState.update { it.copy(claimError = "Connect to the internet to submit a missing check-in claim.") }
+            return
+        }
+        if (eventId.isBlank()) {
+            _uiState.update { it.copy(claimError = "Enter the event ID.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(claimSubmitting = true, claimError = null, claimMessage = null) }
+            try {
+                claimRepository.submitMissingClaim(eventId, note)
+                _uiState.update { it.copy(claimSubmitting = false, claimMessage = "Claim sent. The event organiser will review it.") }
+            } catch (e: Exception) {
+                val message = e.message.orEmpty().lowercase()
+                _uiState.update {
+                    it.copy(claimSubmitting = false, claimError = when {
+                        "deadline_exceeded" in message || "deadline-exceeded" in message -> "The claim period has ended. Contact the s-CPD office."
+                        "already_exists" in message || "already-exists" in message -> "A check-in or claim already exists for this event."
+                        else -> "Couldn't submit the claim. Check the event ID and try again."
+                    })
+                }
+            }
+        }
     }
 
     fun onCodeChange(text: String) {
@@ -251,25 +335,83 @@ class StudentCheckInViewModel(
             // R4-S17 AC4, R3-S10 AC2: sign with this phone's Keystore key, and register the key once.
             val publicKey = withContext(Dispatchers.Default) { keyStore.publicKey() }
             val keyId = publicKey?.let(com.mdpgroup08.scpd.data.attendance.CheckInSigner::keyIdOf)
+            if (publicKey == null || keyId == null) {
+                _uiState.update { it.copy(checking = false, error = "Connect to the internet once to set up check-in on this phone.") }
+                return@launch
+            }
             if (publicKey != null && keyId != null) {
                 attendanceRepository.registerDeviceKey(uid, DeviceKey(publicKey, keyId, phoneId))
             }
-            attendanceRepository.submitCheckIn(
-                unsigned.copy(
-                    signature = withContext(Dispatchers.Default) { keyStore.sign(unsigned.signedPayload()) },
-                    keyId = keyId
-                ),
-                onRejected = {
-                    _uiState.update {
-                        it.copy(checking = false, error = "Couldn't send your check-in. Please try again.")
-                    }
+            if (!networkMonitor.isOnline.value) {
+                val registered = attendanceRepository.deviceKey(uid)
+                if (registered?.keyId != keyId || registered.deviceId != phoneId) {
+                    _uiState.update { it.copy(checking = false, error = "Connect to the internet once to set up check-in on this phone.") }
+                    return@launch
                 }
+            }
+            val signed = unsigned.copy(
+                signature = withContext(Dispatchers.Default) { keyStore.sign(unsigned.signedPayload()) },
+                keyId = keyId
             )
-            _uiState.update { it.copy(code = "") }
-            slowJob?.cancel()
-            slowJob = launch {
-                delay(SLOW_AFTER_MS)
-                _uiState.update { it.copy(slowToConfirm = true) }
+            val deadline = CheckInWindow.syncDeadline(event.endTime)
+            val saved = checkInRepository.saveCheckInOffline(signed, syncDeadlineAt = deadline, eventTitle = event.title)
+            when (saved) {
+                is SaveCheckInResult.Saved -> Unit
+                SaveCheckInResult.AlreadyExists -> {
+                    val existing = checkInRepository.getMyCheckIn(event.id, uid)
+                    if (existing?.uploadedAt == null) CheckInSyncScheduler.enqueue(appContext)
+                    _uiState.update {
+                        it.copy(
+                            checking = false,
+                            checkIn = existing?.let { record -> signed.copy(id = record.id, status = AttendanceStatus.PENDING, online = record.onlineAtScan, submittedAt = record.submittedAt) },
+                            error = if (existing == null) "You have already checked in to this event." else null
+                        )
+                    }
+                    return@launch
+                }
+                SaveCheckInResult.NotLoggedIn -> {
+                    _uiState.update { it.copy(checking = false, error = "Your session needs to be refreshed before this check-in can sync.") }
+                    return@launch
+                }
+                is SaveCheckInResult.Failed -> {
+                    _uiState.update { it.copy(checking = false, error = saved.message) }
+                    return@launch
+                }
+            }
+
+            if (!networkMonitor.isOnline.value) {
+                CheckInSyncScheduler.enqueue(appContext)
+                _uiState.update {
+                    it.copy(
+                        checkIn = signed.copy(id = Attendance.idFor(event.id, uid), status = AttendanceStatus.PENDING),
+                        checking = false,
+                        code = ""
+                    )
+                }
+                return@launch
+            }
+
+            try {
+                checkInRepository.markSyncing(event.id, uid)
+                attendanceRepository.uploadCheckIn(signed)
+                checkInRepository.markUploaded(event.id, uid)
+                _uiState.update { it.copy(checkIn = signed.copy(id = Attendance.idFor(event.id, uid), status = AttendanceStatus.PENDING), checking = false, code = "") }
+                slowJob?.cancel()
+                slowJob = launch {
+                    delay(SLOW_AFTER_MS)
+                    _uiState.update { it.copy(slowToConfirm = true) }
+                }
+            } catch (e: Exception) {
+                checkInRepository.updateRemoteStatus(event.id, uid, CheckInStatus.PENDING, "Upload failed. It is safe on this phone and will retry automatically.")
+                CheckInSyncScheduler.enqueue(appContext)
+                _uiState.update {
+                    it.copy(
+                        checkIn = signed.copy(id = Attendance.idFor(event.id, uid), status = AttendanceStatus.PENDING),
+                        checking = false,
+                        code = "",
+                        error = null
+                    )
+                }
             }
         }
     }
@@ -305,4 +447,28 @@ class StudentCheckInViewModel(
     companion object {
         const val SLOW_AFTER_MS = 10_000L
     }
+
+    private fun CheckInRecord.toAttendance() = Attendance(
+        id = id,
+        eventId = eventId,
+        clubId = clubId,
+        studentId = studentId,
+        studentName = studentName,
+        deviceId = deviceId,
+        method = AttendanceMethod.valueOf(method.name),
+        sixDigits = sixDigits,
+        qrCounter = codeCounter,
+        qrSignature = qrSignature,
+        online = onlineAtScan,
+        submittedAt = submittedAt,
+        status = when (status) {
+            CheckInStatus.VERIFIED -> AttendanceStatus.VERIFIED
+            CheckInStatus.REJECTED -> AttendanceStatus.REJECTED
+            CheckInStatus.NEEDS_REVIEW -> AttendanceStatus.NEEDS_REVIEW
+            else -> AttendanceStatus.PENDING
+        },
+        reason = reason,
+        signature = signature,
+        keyId = keyId
+    )
 }

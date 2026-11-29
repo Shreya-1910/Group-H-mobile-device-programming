@@ -29,6 +29,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -78,11 +80,18 @@ private fun EventPicker(state: StudentCheckInUiState, time: SimpleDateFormat, vi
     when {
         state.isLoading -> CenteredContent { CircularProgressIndicator() }
         state.loadError != null -> ErrorWithRetry(state.loadError!!, onRetry = viewModel::loadEvents)
-        state.events.isEmpty() -> CenteredContent {
-            Text("No booked events to check in to. Book an event in the Marketplace first.")
+        state.events.isEmpty() -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { Text("No booked events to check in to. Book an event in the Marketplace first.") }
+            if (state.localRecords.isNotEmpty()) {
+                item { Text("My attendance", style = MaterialTheme.typography.titleLarge) }
+                items(state.localRecords, key = { "record_${it.id}" }) { record ->
+                    LocalAttendanceCard(record, time, viewModel::retrySync)
+                }
+            }
+            item { MissingClaimForm(state, viewModel) }
         }
         else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(state.events, key = { it.event.id }) { item ->
+            items(state.events, key = { "event_${it.event.id}" }) { item ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(item.event.title, style = MaterialTheme.typography.titleMedium)
@@ -100,6 +109,79 @@ private fun EventPicker(state: StudentCheckInUiState, time: SimpleDateFormat, vi
                     }
                 }
             }
+            val waiting = state.localRecords.filter { it.uploadedAt == null && it.status in setOf(com.mdpgroup08.scpd.data.local.CheckInStatus.PENDING, com.mdpgroup08.scpd.data.local.CheckInStatus.SYNCING, com.mdpgroup08.scpd.data.local.CheckInStatus.COULDNT_SYNC) }
+            if (waiting.isNotEmpty()) {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${waiting.size} check-in${if (waiting.size == 1) "" else "s"} waiting to sync", style = MaterialTheme.typography.titleMedium)
+                            state.localRecords.mapNotNull { it.uploadedAt }.maxOrNull()?.let { syncedAt ->
+                                Text("Last synced ${time.format(Date(syncedAt))}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("Uninstalling or clearing app data will delete check-ins that are not synced.", style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = viewModel::syncNow, modifier = Modifier.fillMaxWidth()) { Text("Sync now") }
+                        }
+                    }
+                }
+            }
+            if (state.localRecords.isNotEmpty()) {
+                item { Text("My attendance", style = MaterialTheme.typography.titleLarge) }
+                items(state.localRecords, key = { "record_${it.id}" }) { record ->
+                    LocalAttendanceCard(record, time, viewModel::retrySync)
+                }
+            }
+            item { MissingClaimForm(state, viewModel) }
+        }
+    }
+}
+
+@Composable
+private fun LocalAttendanceCard(
+    record: com.mdpgroup08.scpd.data.local.CheckInRecord,
+    time: SimpleDateFormat,
+    onRetrySync: () -> Unit
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(record.eventTitle.ifBlank { record.eventId }, style = MaterialTheme.typography.titleMedium)
+            Text(time.format(Date(record.scannedAtLocal)), style = MaterialTheme.typography.bodySmall)
+            Text(
+                when (record.status) {
+                    com.mdpgroup08.scpd.data.local.CheckInStatus.PENDING -> if (record.uploadedAt == null) "Pending · waiting to sync" else "Pending · waiting for verification"
+                    com.mdpgroup08.scpd.data.local.CheckInStatus.SYNCING -> "Syncing"
+                    com.mdpgroup08.scpd.data.local.CheckInStatus.VERIFIED -> "Verified"
+                    com.mdpgroup08.scpd.data.local.CheckInStatus.NEEDS_REVIEW -> "Needs review"
+                    com.mdpgroup08.scpd.data.local.CheckInStatus.REJECTED -> "Rejected"
+                    com.mdpgroup08.scpd.data.local.CheckInStatus.COULDNT_SYNC -> "Couldn't sync"
+                },
+                color = MaterialTheme.colorScheme.primary
+            )
+            record.reason?.let { Text(it) }
+            if (record.status == com.mdpgroup08.scpd.data.local.CheckInStatus.COULDNT_SYNC) {
+                TextButton(onClick = onRetrySync) { Text("Retry") }
+                if (record.syncDeadlineAt - System.currentTimeMillis() < 12L * 60 * 60 * 1000) {
+                    Text("Less than 12 hours remain to sync this check-in.", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MissingClaimForm(state: StudentCheckInUiState, viewModel: StudentCheckInViewModel) {
+    var eventId by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Missing check-in?", style = MaterialTheme.typography.titleMedium)
+            Text("If you attended but your unsynced check-in was lost, submit a claim within 7 days of the event.", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(value = eventId, onValueChange = { eventId = it }, label = { Text("Event ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = note, onValueChange = { note = it.take(500) }, label = { Text("What happened? (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            Button(onClick = { viewModel.submitMissingClaim(eventId, note) }, enabled = !state.claimSubmitting, modifier = Modifier.fillMaxWidth()) {
+                Text(if (state.claimSubmitting) "Sending…" else "Submit claim")
+            }
+            state.claimMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            state.claimError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
 }
@@ -164,7 +246,7 @@ private fun CodeEntry(state: StudentCheckInUiState, time: SimpleDateFormat, view
                     if (c.status != AttendanceStatus.REJECTED) c.reason?.let { Text(it) }
                     c.nextStep?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (c.status == AttendanceStatus.PENDING && !c.online) {
-                        Text("Saved on your phone. It will be checked when you're back online.")
+                        Text("Saved on this phone, waiting to sync · ${time.format(Date(c.submittedAt))}")
                     }
                     if (c.status == AttendanceStatus.PENDING && state.slowToConfirm) {
                         Text("Still waiting for the organiser's phone to confirm. Keep this screen open.")

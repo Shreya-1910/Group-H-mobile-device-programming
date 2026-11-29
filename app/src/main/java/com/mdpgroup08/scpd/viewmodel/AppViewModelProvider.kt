@@ -115,6 +115,16 @@ object AppViewModelProvider {
             ForYouViewModel(c.eventRepository, c.bookingRepository)
         }
 
+        initializer {
+            val c = scpdApplication().container
+            PointsViewModel(c.authRepository, c.pointsRepository, c.networkMonitor, c.bookingRepository, c.eventRepository, c.attendanceRepository)
+        }
+
+        initializer {
+            val c = scpdApplication().container
+            NotificationsViewModel(c.authRepository, c.notificationRepository)
+        }
+
         // ---- Secure check-in (R3, R4) ----
         initializer {
             val c = scpdApplication().container
@@ -139,7 +149,10 @@ object AppViewModelProvider {
                 c.attendanceRepository,
                 c.authRepository,
                 c.networkMonitor,
-                deviceId = { c.deviceHelper.getDeviceId() }
+                deviceId = { c.deviceHelper.getDeviceId() },
+                checkInRepository = c.checkInRepository,
+                appContext = scpdApplication().applicationContext,
+                claimRepository = c.checkInClaimRepository
             )
         }
     }

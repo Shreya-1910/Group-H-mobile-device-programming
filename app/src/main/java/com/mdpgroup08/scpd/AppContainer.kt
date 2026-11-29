@@ -20,6 +20,11 @@ import com.mdpgroup08.scpd.data.repository.FirebaseEventRepository
 import com.mdpgroup08.scpd.data.repository.KeystoreHelper
 import com.mdpgroup08.scpd.data.repository.BookingRepository
 import com.mdpgroup08.scpd.data.repository.FirebaseBookingRepository
+import com.mdpgroup08.scpd.data.repository.FirebasePointsRepository
+import com.mdpgroup08.scpd.data.repository.PointsRepository
+import com.mdpgroup08.scpd.data.repository.FirebaseNotificationRepository
+import com.mdpgroup08.scpd.data.repository.NotificationRepository
+import com.mdpgroup08.scpd.data.repository.CheckInClaimRepository
 import com.mdpgroup08.scpd.reminders.ReminderScheduler
 import com.mdpgroup08.scpd.reminders.WorkManagerReminderScheduler
 
@@ -60,6 +65,12 @@ class AppContainer(context: Context) {
     val adminRepository: AdminRepository by lazy {
         FirebaseAdminRepository(firestore)
     }
+
+    val pointsRepository: PointsRepository by lazy { FirebasePointsRepository(firestore, context) }
+
+    val notificationRepository: NotificationRepository by lazy { FirebaseNotificationRepository(firestore) }
+
+    val checkInClaimRepository: CheckInClaimRepository by lazy { CheckInClaimRepository() }
 
     // Secure check-in: event secrets, session log, check-ins (R3, R4)
     val attendanceRepository: AttendanceRepository by lazy {

@@ -435,5 +435,27 @@ service cloud.firestore {
           || request.resource.data.deviceId == userData().get('deviceId', null));
       allow update, delete: if false;
     }
+
+    // R5: the ledger is append-only and is populated only by trusted backend code.
+    match /pointsEntries/{entryId} {
+      allow read: if isSignedIn() && (resource.data.studentId == uid() || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // R5-S17: keep an in-app copy even when push notifications are disabled or unavailable.
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.userId == uid();
+      allow update: if isSignedIn()
+        && resource.data.userId == uid()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read == true;
+      allow create, delete: if false;
+    }
+
+    // Appeals are created by the server callable so offline claims can be validated consistently.
+    match /appeals/{appealId} {
+      allow read: if isSignedIn() && (resource.data.studentId == uid() || isAdmin());
+      allow create, update, delete: if false;
+    }
   }
 }

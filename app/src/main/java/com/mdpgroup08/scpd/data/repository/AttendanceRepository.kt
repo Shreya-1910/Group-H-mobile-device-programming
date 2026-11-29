@@ -101,6 +101,9 @@ interface AttendanceRepository {
     /** Sends a check-in. Not awaited: offline, Firestore keeps it and uploads it later (R4-S1). */
     fun submitCheckIn(checkIn: Attendance, onRejected: (Exception) -> Unit = {})
 
+    /** Upload a locally queued signed check-in and wait for Firestore to accept the write. */
+    suspend fun uploadCheckIn(checkIn: Attendance)
+
     fun observeMyCheckIn(eventId: String, studentId: String): Flow<Attendance?>
 
     // ---- Device keys (R4-S17, R3-S10) ----
@@ -305,7 +308,24 @@ class FirebaseAttendanceRepository(
     }
 
     override fun submitCheckIn(checkIn: Attendance, onRejected: (Exception) -> Unit) {
-        checkIns.document(Attendance.idFor(checkIn.eventId, checkIn.studentId)).set(mapOf(
+        checkIns.document(Attendance.idFor(checkIn.eventId, checkIn.studentId)).set(checkInFields(checkIn))
+            .addOnFailureListener { e ->
+                // Offline the write waits in the queue; this only fires if the server refuses it.
+                android.util.Log.w("SCPD-CheckIn", "Check-in refused", e)
+                onRejected(e)
+            }
+    }
+
+    override suspend fun uploadCheckIn(checkIn: Attendance) {
+        val doc = checkIns.document(Attendance.idFor(checkIn.eventId, checkIn.studentId))
+        db.runTransaction { transaction ->
+            // A lost reply or worker restart must never reset a server decision back to Pending.
+            if (!transaction.get(doc).exists()) transaction.set(doc, checkInFields(checkIn))
+            null
+        }.await()
+    }
+
+    private fun checkInFields(checkIn: Attendance) = mapOf(
             "eventId" to checkIn.eventId,
             "clubId" to checkIn.clubId,
             "studentId" to checkIn.studentId,
@@ -326,12 +346,7 @@ class FirebaseAttendanceRepository(
             "decidedBy" to null,
             "signature" to checkIn.signature,
             "keyId" to checkIn.keyId
-        )).addOnFailureListener { e ->
-            // Offline the write waits in the queue; this only fires if the server refuses it.
-            android.util.Log.w("SCPD-CheckIn", "Check-in refused", e)
-            onRejected(e)
-        }
-    }
+        )
 
     override suspend fun deviceKey(studentId: String): DeviceKey? = try {
         val d = db.collection("deviceKeys").document(studentId).get().await()
