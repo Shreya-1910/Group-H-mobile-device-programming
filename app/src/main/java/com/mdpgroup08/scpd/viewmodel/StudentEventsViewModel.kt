@@ -118,7 +118,8 @@ class StudentEventsViewModel(
                 else -> StudentEventStatus.Booked(fromWaitlist = booking.fromWaitlist)
             }
             item(event, status)
-        }
+        }.sortedBy { it.event.startTime }   // soonest first (R4-S10); without this the order follows when each booking was made
+
         val waitlisted = upcoming
             .filter { myId != null && myId in it.waitlist && it.id !in myBookings }
             .map { event -> item(event, StudentEventStatus.Waitlisted(event.waitlist.indexOf(myId) + 1)) }

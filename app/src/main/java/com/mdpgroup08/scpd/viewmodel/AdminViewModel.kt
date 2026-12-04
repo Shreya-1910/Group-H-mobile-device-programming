@@ -47,8 +47,10 @@ class AdminViewModel(
             }
         }
         viewModelScope.launch {
-            appealRepository.observePendingForAdmin().collect { appeals -> _uiState.update { it.copy(appeals = appeals) } }
-        
+            appealRepository.observePendingForAdmin().collect { appeals ->
+                _uiState.update { it.copy(appeals = appeals) }
+            }
+        }
         // Observe flagged accounts (R6-S19)
         viewModelScope.launch {
             adminRepository.getFlaggedAccounts().collect { accounts ->
