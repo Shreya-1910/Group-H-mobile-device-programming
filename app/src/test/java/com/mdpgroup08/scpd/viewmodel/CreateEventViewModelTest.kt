@@ -243,4 +243,33 @@ class CreateEventViewModelTest {
         assertEquals(1, inner.getClubEvents("club_robotics").first().size)
         assertEquals("Draft saved", vm.uiState.value.successMessage)
     }
+
+    @Test
+    fun `impossible date like 31 February is rejected, not changed to 28 February`() {
+        val e = EventValidation.validate(valid.copy(date = "31/02/2027"), now, utc)
+        assertNotNull(e.date)
+    }
+
+    @Test
+    fun `29 February is accepted only in a leap year`() {
+        assertNotNull(EventValidation.validate(valid.copy(date = "29/02/2027"), now, utc).date)
+        assertNull(EventValidation.validate(valid.copy(date = "29/02/2028"), now, utc).date)
+    }
+
+    @Test
+    fun `25 o'clock is rejected`() {
+        assertNotNull(EventValidation.validate(valid.copy(time = "25:00"), now, utc).time)
+    }
+
+    @Test
+    fun `very large or non-numeric capacity gets a clear message`() {
+        assertEquals("Enter the capacity as a whole number", EventValidation.validate(valid.copy(capacity = "99999999999"), now, utc).capacity)
+        assertEquals("Enter the capacity as a whole number", EventValidation.validate(valid.copy(capacity = "abc"), now, utc).capacity)
+        assertEquals("Capacity can be at most 2000", EventValidation.validate(valid.copy(capacity = "5000"), now, utc).capacity)
+    }
+
+    @Test
+    fun `title over 100 characters is rejected`() {
+        assertNotNull(EventValidation.validate(valid.copy(title = "a".repeat(101)), now, utc).title)
+    }
 }

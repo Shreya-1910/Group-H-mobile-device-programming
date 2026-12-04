@@ -59,7 +59,7 @@ fun AdminScreen(
             Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Admin Tools") })
             Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Audit Log") })
             Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Appeals (${state.appeals.size})") })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Flagged Accounts (${state.flaggedAccounts.size})") })
+            Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Flagged (${state.flaggedAccounts.size})") })
         }
 
         when (selectedTab) {
@@ -86,8 +86,14 @@ fun AdminScreen(
                 onNoteChange = viewModel::onAppealDecisionReason,
                 onDecide = viewModel::decideAppeal
             )
+            3 -> FlaggedAccountsContent(accounts = state.flaggedAccounts)
         }
     }
+}
+
+@Composable
+fun AuditLogContent(logs: List<AuditEntry>) {
+    AuditLogScreen()
 }
 
 @Composable
@@ -132,7 +138,6 @@ private fun AppealQueueContent(
                     }
                 }
             }
-            1 -> FlaggedAccountsContent(accounts = state.flaggedAccounts)
         }
     }
 }

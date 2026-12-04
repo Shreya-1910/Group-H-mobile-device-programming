@@ -91,6 +91,3 @@ dependencies {
     androidTestImplementation("androidx.room:room-testing:2.7.2")
     androidTestImplementation("androidx.test:core-ktx:1.6.1")
 }
-
-    "ksp"("androidx.room:room-compiler:2.7.2")
-}
