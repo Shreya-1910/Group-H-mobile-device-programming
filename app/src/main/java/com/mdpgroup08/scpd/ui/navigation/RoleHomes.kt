@@ -92,6 +92,7 @@ import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
 import com.mdpgroup08.scpd.viewmodel.StudentRemindersViewModel
 import com.mdpgroup08.scpd.viewmodel.NotificationsViewModel
 import com.mdpgroup08.scpd.viewmodel.AppealViewModel
+import com.mdpgroup08.scpd.viewmodel.PointsViewModel
 import com.mdpgroup08.scpd.ui.student.StudentEventsScreen
 import com.mdpgroup08.scpd.ui.student.NotificationsScreen
 import com.mdpgroup08.scpd.ScpdApplication
@@ -142,6 +143,8 @@ fun StudentHome(onLogOut: () -> Unit) {
     val online by container.networkMonitor.isOnline.collectAsStateWithLifecycle()
     val notificationsViewModel: NotificationsViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val appealViewModel: AppealViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    val pointsViewModel: PointsViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    val pointsState by pointsViewModel.uiState.collectAsStateWithLifecycle()
     val notifications by notificationsViewModel.uiState.collectAsStateWithLifecycle()
     var waitingCheckIns by remember { mutableIntStateOf(0) }
     var waitingCountLoaded by remember { mutableStateOf(false) }
@@ -234,7 +237,33 @@ fun StudentHome(onLogOut: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Student Portal") },
+                title = {
+                    Column {
+                        Text("Student Portal")
+                        when {
+                            pointsState.isLoading -> {
+                                Text(
+                                    "Loading points...",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+
+                            pointsState.error != null -> {
+                                TextButton(onClick = { pointsViewModel.retry() }) {
+                                    Text("Points unavailable · Retry")
+                                }
+                            }
+
+                            else -> {
+                                Text(
+                                    "${pointsState.totalPoints} points",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = { tabNav.navigate("student_notifications") }) {
                         BadgedBox(badge = {
@@ -259,54 +288,52 @@ fun StudentHome(onLogOut: () -> Unit) {
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-        ConnectivityBanner()
-        NavHost(
-            tabNav,
-            startDestination = studentTabs.first().route,
-            modifier = Modifier.weight(1f)
-        ) {
-            // R2-S1: browse approved events. Event details (R2-S3) come in task 5 part 3.
-            composable("student_marketplace") {
-                MarketplaceScreen(onOpenEvent = { /* details screen comes next */ })
-            }
+            ConnectivityBanner()
+            NavHost(
+                tabNav,
+                startDestination = studentTabs.first().route,
+                modifier = Modifier.weight(1f)
+            ) {
+                // R4-S10: the student's bookings and waitlists, also offline
+                composable("student_my_events") {
+                    StudentEventsScreen(
+                        onOpenEvent = { id -> tabNav.navigate("student_event/$id") },
+                        onBrowse = { tabNav.navigate("student_marketplace") { launchSingleTop = true } }
+                    )
+                }
 
-            // R4-S10: the student's bookings and waitlists, also offline
-            composable("student_my_events") {
-                StudentEventsScreen(
-                    onOpenEvent = { id -> tabNav.navigate("student_event/$id") },
-                    onBrowse = { tabNav.navigate("student_marketplace") { launchSingleTop = true } }
-                )
-            }
+                // R3-S2, R3-S3, R3-S4: check in with the organiser's 6-digit code
+                composable("student_check_in") {
+                    StudentCheckInScreen(appealViewModel = appealViewModel)
+                }
 
-            // R3-S2, R3-S3, R3-S4: check in with the organiser's 6-digit code
-            composable("student_check_in") {
-                StudentCheckInScreen(appealViewModel = appealViewModel)
-            }
+                composable("student_points") {
+                    PointsScreen(onBrowse = { tabNav.navigate("student_marketplace") }, appealViewModel = appealViewModel)
+                }
 
-            composable("student_points") {
-                PointsScreen(onBrowse = { tabNav.navigate("student_marketplace") }, appealViewModel = appealViewModel)
-            }
+                composable("student_notifications") {
+                    NotificationsScreen(onOpenTarget = { target ->
+                        tabNav.navigate(if (target == "student_my_events") target else "student_points") { launchSingleTop = true }
+                    })
+                }
 
-            composable("student_notifications") {
-                NotificationsScreen(onOpenTarget = { target ->
-                    tabNav.navigate(if (target == "student_my_events") target else "student_points") { launchSingleTop = true }
-                })
-            }
+                composable("student_profile") {
+                    ComingSoonScreen("Profile", onLogOut = {
+                        requestLogout()
+                    })
+                    ProfileScreen(onLogOut = onLogOut)
+                }
 
-            composable("student_profile") {
-                ProfileScreen(onLogOut = { requestLogout() })
-            }
+                // R2-S1, R2-S2: browse and search approved events
+                composable("student_marketplace") {
+                    MarketplaceScreen(onOpenEvent = { id -> tabNav.navigate("student_event/$id") })
+                }
 
-            // R2-S1, R2-S2: browse and search approved events
-            composable("student_marketplace") {
-                MarketplaceScreen(onOpenEvent = { id -> tabNav.navigate("student_event/$id") })
+                // R2-S3: event details with the state-aware main button
+                composable("student_event/{eventId}") {
+                    EventDetailsScreen(onBack = { tabNav.popBackStack() })
+                }
             }
-
-            // R2-S3: event details with the state-aware main button
-            composable("student_event/{eventId}") {
-                EventDetailsScreen(onBack = { tabNav.popBackStack() })
-            }
-        }
         }
     }
 
