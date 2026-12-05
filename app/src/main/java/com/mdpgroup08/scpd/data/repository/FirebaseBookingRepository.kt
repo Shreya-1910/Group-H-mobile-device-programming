@@ -174,16 +174,14 @@ class FirebaseBookingRepository(
         val reg = bookings
             .whereEqualTo("studentId", uid)
             .addSnapshotListener { snap, err ->
-                if (err != null) { close(err); return@addSnapshotListener }
-                trySend(snap?.toObjects(Booking::class.java).orEmpty().filter {
-                    it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.NO_SHOW
-                })
                 if (err != null) {
                     trySend(emptyList())
                     close()
                     return@addSnapshotListener
                 }
-                trySend(snap?.toObjects(Booking::class.java).orEmpty())
+                trySend(snap?.toObjects(Booking::class.java).orEmpty().filter {
+                    it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.NO_SHOW
+                })
             }
         awaitClose { reg.remove() }
     }

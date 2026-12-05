@@ -174,6 +174,7 @@ object AppViewModelProvider {
                 c.authRepository,
                 c.bookingRepository,
                 c.eventRepository,
+                c.pointsRepository,
                 scpdApplication().applicationContext
             )
         }

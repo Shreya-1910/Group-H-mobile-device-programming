@@ -105,4 +105,40 @@ class ApprovalQueueViewModelTest {
 
         assertTrue(vm.uiState.value.isOffline)
     }
+
+    @Test
+    fun `R1-S8 started pending event expires and leaves approval queue`() = runTest {
+        val pastPending = pendingEvent.copy(
+            id = "past_1",
+            startTime = now - 3600000L,
+            endTime = now + 3600000L
+        )
+        val repo = FakeEventRepository(listOf(pastPending, pendingEvent))
+        val vm = ApprovalQueueViewModel(repo, FakeAdminAuth(), FakeNetworkMonitor(true))
+
+        // Check that past_1 was expired in repository and removed from pending queue
+        assertEquals(EventStatus.EXPIRED, repo.getEvent("past_1").first()?.status)
+        val queueIds = vm.uiState.value.pendingEvents.map { it.id }
+        assertEquals(listOf("pending_1"), queueIds)
+    }
+
+    @Test
+    fun `R1-S4 AC3 overdue events are listed first in queue`() = runTest {
+        val days14Ago = now - 14L * 24 * 3600 * 1000
+        val overdueEvent = pendingEvent.copy(
+            id = "overdue_1",
+            submittedAt = days14Ago,
+            createdAt = days14Ago
+        )
+        val normalEvent = pendingEvent.copy(
+            id = "normal_1",
+            submittedAt = now - 1000L,
+            createdAt = now - 1000L
+        )
+        val repo = FakeEventRepository(listOf(normalEvent, overdueEvent))
+        val vm = ApprovalQueueViewModel(repo, FakeAdminAuth(), FakeNetworkMonitor(true))
+
+        val queueIds = vm.uiState.value.pendingEvents.map { it.id }
+        assertEquals(listOf("overdue_1", "normal_1"), queueIds)
+    }
 }

@@ -62,7 +62,8 @@ class FirebasePointsRepository(
             .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
 
                 if (error != null) {
-                    close(error)
+                    trySend(PointsSnapshot(emptyList(), null, isFromCache = true, hasMore = false))
+                    close()
                     return@addSnapshotListener
                 }
 

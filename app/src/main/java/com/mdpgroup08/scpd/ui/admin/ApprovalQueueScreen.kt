@@ -233,23 +233,29 @@ private fun PendingEventCard(
     val dateFmt = remember { SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()) }
     val dateText = if (event.startTime > 0) dateFmt.format(Date(event.startTime)) else "Date not set"
     val dueFormat = remember { DateTimeFormatter.ofPattern("EEE d MMM") }
-    val dueText = event.submittedAt?.let {
-        "Due ${ReviewDeadline.dueDate(it).format(dueFormat)}"
-    } ?: "Due soon"
+    val zone = remember { java.time.ZoneId.systemDefault() }
+    val today = remember { java.time.LocalDate.now(zone) }
+    val dueDate = remember(event.submittedAt, event.createdAt) {
+        ReviewDeadline.dueDate(event.submittedAt ?: event.createdAt, zone)
+    }
+    val isOverdue = remember(dueDate, today) { today.isAfter(dueDate) }
+    val dueText = if (isOverdue) "Overdue (${dueDate.format(dueFormat)})" else "Due ${dueDate.format(dueFormat)}"
+    val badgeContainerColor = if (isOverdue) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer
+    val badgeContentColor = if (isOverdue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(event.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    color = badgeContainerColor,
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Text(
                         dueText,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                        color = badgeContentColor
                     )
                 }
             }
