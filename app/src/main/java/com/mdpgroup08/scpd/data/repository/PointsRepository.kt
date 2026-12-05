@@ -37,7 +37,8 @@ class FirebasePointsRepository(private val db: FirebaseFirestore, context: Conte
             .limit(PAGE_SIZE.toLong())
             .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
-                    close(error)
+                    trySend(PointsSnapshot(emptyList(), null, isFromCache = true, hasMore = false))
+                    close()
                     return@addSnapshotListener
                 }
                 val lastServerUpdate = if (snapshot?.metadata?.isFromCache == false) {

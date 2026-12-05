@@ -8,6 +8,7 @@ import com.mdpgroup08.scpd.data.model.User
 import com.mdpgroup08.scpd.data.repository.AuthRepository
 import com.mdpgroup08.scpd.data.repository.BookingRepository
 import com.mdpgroup08.scpd.data.repository.EventRepository
+import com.mdpgroup08.scpd.data.repository.PointsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 data class NotificationItemData(
     val title: String,
@@ -46,6 +48,7 @@ class ProfileViewModel(
     private val authRepository: AuthRepository,
     private val bookingRepository: BookingRepository,
     private val eventRepository: EventRepository,
+    private val pointsRepository: PointsRepository,
     context: Context
 ) : ViewModel() {
 
@@ -57,7 +60,7 @@ class ProfileViewModel(
     init {
         viewModelScope.launch {
             val currentUser = authRepository.currentUser()
-            val userId = currentUser?.id ?: "default"
+            val userId = currentUser?.id ?: authRepository.currentUserId() ?: ""
             val savedUri = prefs.getString("profile_image_uri_$userId", null)
             _uiState.update {
                 it.copy(
@@ -67,58 +70,72 @@ class ProfileViewModel(
                 )
             }
 
-            // Observe real bookings for student to compute points & reminders
-            bookingRepository.getMyBookings().collect { bookings ->
-                val eventIds = bookings.map { it.eventId }
-                val events = if (eventIds.isNotEmpty()) eventRepository.getEventsByIds(eventIds) else emptyList()
-                val now = System.currentTimeMillis()
+            if (userId.isNotBlank()) {
+                // Observe actual points entries for total points and recent points notification
+                launch {
+                    pointsRepository.observeMyEntries(userId).collect { snapshot ->
+                        val entries = snapshot.entries
+                        val calculatedTotalPoints = entries.sumOf {
+                            if (it.status == "REVERSED") -abs(it.points)
+                            else if (it.status == "CREDITED") it.points
+                            else 0
+                        }
+                        val latestCredited = entries.firstOrNull { it.status == "CREDITED" }
+                        val dateFormat = SimpleDateFormat("d MMM", Locale.getDefault())
+                        val pointsNotification = if (latestCredited != null) {
+                            NotificationItemData(
+                                title = "Points awarded",
+                                subtitle = "You earned ${latestCredited.points} points for '${latestCredited.eventTitle}'.",
+                                time = dateFormat.format(Date(latestCredited.createdAt))
+                            )
+                        } else {
+                            NotificationItemData(
+                                title = "Points awarded",
+                                subtitle = "No points awarded yet",
+                                time = "None"
+                            )
+                        }
 
-                val dateFormat = SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault())
-
-                // Compute total points from past attended events
-                val pastEvents = events.filter { it.startTime < now }
-                val calculatedTotalPoints = pastEvents.sumOf { it.approvedPoints ?: it.requestedPoints }
-
-                // 1. Upcoming event
-                val upcomingEvent = events.filter { it.startTime >= now }.minByOrNull { it.startTime }
-                val upcomingReminder = if (upcomingEvent != null) {
-                    NotificationItemData(
-                        title = "Upcoming event",
-                        subtitle = "${upcomingEvent.title} starts ${dateFormat.format(Date(upcomingEvent.startTime))}.",
-                        time = "Upcoming"
-                    )
-                } else {
-                    NotificationItemData(
-                        title = "Upcoming event",
-                        subtitle = "No upcoming events",
-                        time = "None"
-                    )
+                        _uiState.update {
+                            it.copy(
+                                totalPoints = calculatedTotalPoints,
+                                pointsAwardedNotification = pointsNotification,
+                                isLoading = false
+                            )
+                        }
+                    }
                 }
 
-                // 2. Points awarded
-                val pastEvent = pastEvents.maxByOrNull { it.startTime }
-                val pointsNotification = if (pastEvent != null) {
-                    val pts = pastEvent.approvedPoints ?: pastEvent.requestedPoints
-                    NotificationItemData(
-                        title = "Points awarded",
-                        subtitle = "You earned $pts points for attending '${pastEvent.title}'.",
-                        time = "Recent"
-                    )
-                } else {
-                    NotificationItemData(
-                        title = "Points awarded",
-                        subtitle = "No points awarded yet",
-                        time = "None"
-                    )
-                }
+                // Observe bookings for upcoming event reminders
+                launch {
+                    bookingRepository.getMyBookings().collect { bookings ->
+                        val eventIds = bookings.map { it.eventId }
+                        val events = if (eventIds.isNotEmpty()) eventRepository.getEventsByIds(eventIds) else emptyList()
+                        val now = System.currentTimeMillis()
+                        val dateFormat = SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault())
 
-                _uiState.update {
-                    it.copy(
-                        totalPoints = calculatedTotalPoints,
-                        upcomingEventReminder = upcomingReminder,
-                        pointsAwardedNotification = pointsNotification,
-                        isLoading = false
-                    )
+                        val upcomingEvent = events.filter { it.startTime >= now }.minByOrNull { it.startTime }
+                        val upcomingReminder = if (upcomingEvent != null) {
+                            NotificationItemData(
+                                title = "Upcoming event",
+                                subtitle = "${upcomingEvent.title} starts ${dateFormat.format(Date(upcomingEvent.startTime))}.",
+                                time = "Upcoming"
+                            )
+                        } else {
+                            NotificationItemData(
+                                title = "Upcoming event",
+                                subtitle = "No upcoming events",
+                                time = "None"
+                            )
+                        }
+
+                        _uiState.update {
+                            it.copy(
+                                upcomingEventReminder = upcomingReminder,
+                                isLoading = false
+                            )
+                        }
+                    }
                 }
             }
         }

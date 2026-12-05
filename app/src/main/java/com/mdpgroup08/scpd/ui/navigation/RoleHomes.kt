@@ -294,10 +294,7 @@ fun StudentHome(onLogOut: () -> Unit) {
             }
 
             composable("student_profile") {
-                ComingSoonScreen("Profile", onLogOut = {
-                    requestLogout()
-                })
-                ProfileScreen(onLogOut = onLogOut)
+                ProfileScreen(onLogOut = { requestLogout() })
             }
 
             // R2-S1, R2-S2: browse and search approved events

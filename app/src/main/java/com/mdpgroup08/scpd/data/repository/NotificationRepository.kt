@@ -17,7 +17,8 @@ class FirebaseNotificationRepository(private val db: FirebaseFirestore) : Notifi
         val registration = db.collection("notifications").whereEqualTo("userId", userId)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    close(error)
+                    trySend(emptyList())
+                    close()
                     return@addSnapshotListener
                 }
                 trySend(snapshot?.toObjects(AppNotification::class.java).orEmpty().sortedByDescending { it.createdAt })

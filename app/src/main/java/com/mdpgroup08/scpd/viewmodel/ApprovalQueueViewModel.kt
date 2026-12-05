@@ -47,12 +47,32 @@ class ApprovalQueueViewModel(
             }
         }
 
-        // Observe pending events queue
+        // Observe pending events queue (R1-S4 AC3, R1-S8 AC1)
         viewModelScope.launch {
             eventRepository.getPendingEvents()
                 .catch { _uiState.update { it.copy(isLoading = false) } }
                 .collect { events ->
-                    _uiState.update { it.copy(pendingEvents = events, isLoading = false) }
+                    val now = System.currentTimeMillis()
+                    val zone = java.time.ZoneId.systemDefault()
+                    val today = java.time.LocalDate.now(zone)
+
+                    // R1-S8 AC1: Pending events that have already started expire and leave the queue
+                    val (expired, activePending) = events.partition {
+                        it.status == com.mdpgroup08.scpd.data.model.EventStatus.PENDING && it.startTime > 0 && it.startTime <= now
+                    }
+                    expired.forEach { expireQuietly(it.id) }
+
+                    // R1-S4 AC3: Due date 5 working days after submission, overdue listed first
+                    val sorted = activePending
+                        .filter { it.status == com.mdpgroup08.scpd.data.model.EventStatus.PENDING }
+                        .sortedWith(
+                            compareByDescending<Event> { event ->
+                                val due = ReviewDeadline.dueDate(event.submittedAt ?: event.createdAt, zone)
+                                today.isAfter(due)
+                            }.thenBy { it.submittedAt ?: it.createdAt }
+                        )
+
+                    _uiState.update { it.copy(pendingEvents = sorted, isLoading = false) }
                 }
         }
 
@@ -70,6 +90,15 @@ class ApprovalQueueViewModel(
                     }
                     _uiState.update { it.copy(approvedTodayCount = count) }
                 }
+            }
+        }
+    }
+
+    private fun expireQuietly(eventId: String) {
+        viewModelScope.launch {
+            try {
+                eventRepository.expire(eventId)
+            } catch (_: Exception) {
             }
         }
     }
@@ -97,6 +126,13 @@ class ApprovalQueueViewModel(
     fun confirmApprove() {
         val state = _uiState.value
         val event = state.selectedEventForApprove ?: return
+
+        // Validation: Event that has already started cannot be approved
+        if (event.startTime > 0 && event.startTime <= System.currentTimeMillis()) {
+            _uiState.update { it.copy(approveError = "This event has already started and cannot be approved.") }
+            return
+        }
+
         val points = state.approvedPointsInput.trim().toIntOrNull()
 
         // Validation 1: Approved points cannot exceed requested points

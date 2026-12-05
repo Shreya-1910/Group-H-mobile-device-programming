@@ -39,7 +39,11 @@ class FirebaseAppealRepository(
     override fun observePendingForAdmin(): Flow<List<Appeal>> = callbackFlow {
         val registration = db.collection("appeals").whereEqualTo("status", "PENDING")
             .addSnapshotListener { snapshot, error ->
-                if (error != null) { close(error); return@addSnapshotListener }
+                if (error != null) {
+                    trySend(emptyList())
+                    close()
+                    return@addSnapshotListener
+                }
                 trySend(snapshot?.toObjects(Appeal::class.java).orEmpty().sortedBy { it.dueAt })
             }
         awaitClose { registration.remove() }
@@ -48,7 +52,11 @@ class FirebaseAppealRepository(
     private fun observe(field: String, value: String): Flow<List<Appeal>> = callbackFlow {
         val registration = db.collection("appeals").whereEqualTo(field, value)
             .addSnapshotListener { snapshot, error ->
-                if (error != null) { close(error); return@addSnapshotListener }
+                if (error != null) {
+                    trySend(emptyList())
+                    close()
+                    return@addSnapshotListener
+                }
                 trySend(snapshot?.toObjects(Appeal::class.java).orEmpty().sortedByDescending { it.createdAt })
             }
         awaitClose { registration.remove() }
