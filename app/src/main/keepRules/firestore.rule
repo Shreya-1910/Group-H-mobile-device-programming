@@ -1,0 +1,466 @@
+rules_version = '2';
+
+service cloud.firestore {
+
+  match /databases/{database}/documents {
+
+        // ==================================
+        // HELPER FUNCTIONS
+        // ==================================
+
+        function isSignedIn() {
+          return request.auth != null;
+        }
+
+        function userExists() {
+          return isSignedIn()
+            && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+        }
+
+        function userData() {
+          return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+        }
+
+        function isAdmin() {
+          return userExists()
+            && (userData().get('role', '') == 'ADMIN' || userData().get('role', '') == 'admin');
+        }
+
+        function isClub() {
+          return userExists()
+            && (userData().get('role', '') == 'CLUB' || userData().get('role', '') == 'club')
+            && userData().get('clubId', '') != '';
+        }
+
+        function isStudent() {
+          return userExists()
+            && (userData().get('role', '') == 'STUDENT' || userData().get('role', '') == 'student');
+        }
+
+        function isClubOwner(clubId) {
+          return isClub()
+            && clubId != null
+            && userData().get('clubId', '') == clubId;
+        }
+
+        // ---- Events and bookings (Member 1) ----
+
+        function uid() {
+          return request.auth.uid;
+        }
+
+        // Server time, so changing the phone clock can't get round the rules
+        function nowMs() {
+          return request.time.toMillis();
+        }
+
+        // Booking, cancelling and the waitlist close 2 hours before the start (R2-S4, R2-S5, R2-S8)
+        function cutoffMs() {
+          return 2 * 60 * 60 * 1000;
+        }
+
+        function eventPath(eventId) {
+          return /databases/$(database)/documents/events/$(eventId);
+        }
+
+        function bookingPath(eventId, studentId) {
+          return /databases/$(database)/documents/bookings/$(eventId + '_' + studentId);
+        }
+
+        function changedKeys() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+
+        // R1-S1: title given, points 1-10, capacity at least 1, ends after it starts
+        function validEventDetails(d) {
+          return d.title is string && d.title.size() > 0
+            && d.requestedPoints is int && d.requestedPoints >= 1 && d.requestedPoints <= 10
+            && d.capacity is int && d.capacity >= 1
+            && d.startTime is int && d.endTime is int && d.endTime > d.startTime;
+        }
+
+    // ==================================
+    // 1. USERS
+    // ==================================
+
+    match /users/{userId} {
+
+      // Allow unrestricted read for device ID uniqueness checks during registration
+      allow read: if true;
+
+      // Student registration (role forcibly STUDENT)
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == 'STUDENT';
+
+      // Admins can update user document
+      allow update: if isAdmin();
+
+      // Deletion denied
+      allow delete: if false;
+    }
+
+        // ==================================
+        // 2. EVENTS (Member 1: R1-S1 to R1-S8, R2-S4 to R2-S10)
+        // ==================================
+
+        match /events/{eventId} {
+
+          // R1-S6, R1-S7: only a DRAFT can be edited, by its own club; approval fields can't be forced
+          function clubEditsDraft() {
+            let d = request.resource.data;
+            return isClubOwner(resource.data.clubId)
+              && resource.data.status == 'DRAFT'
+              && d.status in ['DRAFT', 'PENDING']
+              && d.clubId == resource.data.clubId
+              && validEventDetails(d)
+              && d.get('approvedPoints', null) == null
+              && d.get('bookedCount', 0) == 0
+              && d.get('waitlist', []).size() == 0;
+          }
+
+          // R1-S4, R1-S5: only an admin decides, only on a PENDING event that hasn't started,
+          // and only together with its audit entry (R6-S20)
+          function adminDecides() {
+            let d = request.resource.data;
+            return isAdmin()
+              && resource.data.status == 'PENDING'
+              && nowMs() < resource.data.startTime
+              && existsAfter(/databases/$(database)/documents/auditLog/$('event_' + eventId + '_decision'))
+              && (
+                (d.status == 'APPROVED'
+                  && changedKeys().hasOnly(['status', 'approvedPoints'])
+                  && d.approvedPoints is int
+                  && d.approvedPoints >= 1
+                  && d.approvedPoints <= resource.data.requestedPoints)
+                || (d.status == 'REJECTED'
+                  && changedKeys().hasOnly(['status', 'rejectionReason'])
+                  && d.rejectionReason is string
+                  && d.rejectionReason.size() > 0)
+              );
+          }
+
+          // R1-S8: anyone signed in may mark a PENDING event EXPIRED, but only once it has started
+          function expires() {
+            return isSignedIn()
+              && resource.data.status == 'PENDING'
+              && nowMs() >= resource.data.startTime
+              && request.resource.data.status == 'EXPIRED'
+              && changedKeys().hasOnly(['status']);
+          }
+
+          // R1-S9: the owning club can cancel an approved event with a reason
+          function clubCancels() {
+            return isClubOwner(resource.data.clubId)
+              && resource.data.status == 'APPROVED'
+              && nowMs() < resource.data.startTime
+              && request.resource.data.status == 'CANCELLED'
+              && changedKeys().hasOnly(['status', 'cancellationReason'])
+              && request.resource.data.cancellationReason is string
+              && request.resource.data.cancellationReason.size() > 0;
+          }
+
+          // R6-S18 EX4: an admin deactivating a student can release that student's places
+          function adminReleasesPlaces() {
+            return isAdmin() && changedKeys().hasOnly(['bookedCount', 'waitlist']);
+          }
+
+          // ---- Student booking changes (R2-S4, R2-S5, R2-S8, R2-S10) ----
+
+          function wlBefore() { return resource.data.get('waitlist', []); }
+          function wlAfter() { return request.resource.data.get('waitlist', []); }
+          function countChange() { return request.resource.data.bookedCount - resource.data.bookedCount; }
+          function beforeCutoff() { return nowMs() < resource.data.startTime - cutoffMs(); }
+
+          function bookedBefore(studentId) {
+            return exists(bookingPath(eventId, studentId))
+              && get(bookingPath(eventId, studentId)).data.status == 'CONFIRMED';
+          }
+
+          function bookedAfter(studentId) {
+            return existsAfter(bookingPath(eventId, studentId))
+              && getAfter(bookingPath(eventId, studentId)).data.status == 'CONFIRMED';
+          }
+
+          // Book: one more place, my booking is now CONFIRMED, I leave the queue if I was in it
+          function books() {
+            return beforeCutoff()
+              && countChange() == 1
+              && !bookedBefore(uid())
+              && bookedAfter(uid())
+              && wlAfter() == wlBefore().removeAll([uid()]);
+          }
+
+          // Cancel with nobody waiting: one place fewer, my booking is no longer CONFIRMED
+          function cancels() {
+            return beforeCutoff()
+              && countChange() == -1
+              && bookedBefore(uid())
+              && !bookedAfter(uid())
+              && wlBefore().size() == 0
+              && wlAfter().size() == 0;
+          }
+
+          // Cancel with a queue: my place goes to the first in line (R2-S5 AC2), count stays the same
+          function cancelsAndPromotes() {
+            return beforeCutoff()
+              && countChange() == 0
+              && bookedBefore(uid())
+              && !bookedAfter(uid())
+              && wlBefore().size() > 0
+              && wlAfter() == wlBefore()[1:wlBefore().size()]
+              && bookedAfter(wlBefore()[0]);
+          }
+
+          // Join the end of the queue of a full event
+          function joinsWaitlist() {
+            return beforeCutoff()
+              && countChange() == 0
+              && !bookedBefore(uid())
+              && resource.data.bookedCount >= resource.data.capacity
+              && !(uid() in wlBefore())
+              && wlAfter() == wlBefore().concat([uid()]);
+          }
+
+          // Leaving a queue is always allowed (also when booking an overlapping event, R2-S5 EX1)
+          function leavesWaitlist() {
+            return countChange() == 0
+              && uid() in wlBefore()
+              && wlAfter() == wlBefore().removeAll([uid()]);
+          }
+
+          // R2-S10: students can only change the count and queue, never more than capacity,
+          // and only in one of the allowed ways above
+          function studentBookingChange() {
+            return isStudent()
+              && resource.data.status == 'APPROVED'
+              && changedKeys().hasOnly(['bookedCount', 'waitlist'])
+              && request.resource.data.bookedCount >= 0
+              && request.resource.data.bookedCount <= resource.data.capacity
+              && (books() || cancels() || cancelsAndPromotes() || joinsWaitlist() || leavesWaitlist());
+          }
+
+          allow read: if isSignedIn();
+
+          // R1-S1, R1-S2: a club creates its own event as DRAFT, or submits it straight away as PENDING
+          allow create: if isClubOwner(request.resource.data.clubId)
+            && request.resource.data.status in ['DRAFT', 'PENDING']
+            && validEventDetails(request.resource.data)
+            && request.resource.data.get('approvedPoints', null) == null
+            && request.resource.data.get('bookedCount', 0) == 0
+            && request.resource.data.get('waitlist', []).size() == 0;
+
+          allow update: if clubEditsDraft()
+            || adminDecides()
+            || expires()
+            || clubCancels()
+            || adminReleasesPlaces()
+            || studentBookingChange();
+
+          // Never deleted: rejected, cancelled or expired instead, so the history is kept
+          allow delete: if false;
+        }
+        // ==================================
+        // 3. BOOKINGS (Member 1: R2-S4, R2-S5, R2-S8, R2-S10, R6-S6)
+        // ==================================
+
+        match /bookings/{bookingId} {
+
+          // R2-S4, R2-S10 AC2: a student books only for themselves, in the same write that takes a place;
+          // R2-S8: and can cancel their own confirmed booking
+          function ownBooking() {
+            let d = request.resource.data;
+            let ev = eventPath(d.eventId);
+            return isStudent()
+              && d.studentId == uid()
+              && bookingId == d.eventId + '_' + uid()
+              && (
+                (d.status == 'CONFIRMED'
+                  && d.get('fromWaitlist', false) == false
+                  && getAfter(ev).data.bookedCount == get(ev).data.bookedCount + 1)
+                || (d.status == 'CANCELLED'
+                  && resource != null
+                  && resource.data.status == 'CONFIRMED')
+              );
+          }
+
+          // R2-S5 AC2: when I cancel, the first student in the queue gets my place
+          function promotedFromWaitlist() {
+            let d = request.resource.data;
+            let wl = get(eventPath(d.eventId)).data.get('waitlist', []);
+            return isStudent()
+              && wl.size() > 0
+              && d.studentId == wl[0]
+              && bookingId == d.eventId + '_' + wl[0]
+              && d.status == 'CONFIRMED'
+              && d.fromWaitlist == true
+              && getAfter(eventPath(d.eventId)).data.get('waitlist', []) == wl[1:wl.size()]
+              && getAfter(bookingPath(d.eventId, uid())).data.status == 'CANCELLED';
+          }
+
+          // R6-S6: a student sees only their own bookings; admins see all; the club sees its own events'.
+          // A booking that doesn't exist yet can be checked (resource == null).
+          allow read: if isSignedIn()
+            && (resource == null
+              || resource.data.studentId == uid()
+              || isAdmin()
+              || isClubOwner(get(eventPath(resource.data.eventId)).data.clubId));
+
+          allow create, update: if ownBooking() || promotedFromWaitlist() || isAdmin();
+
+          // Never deleted: cancelled instead, so the history is kept
+          allow delete: if false;
+        }
+
+    // ==================================
+    // 4. AUDIT LOGS
+    // ==================================
+
+        // R6-S20: approval decisions are written once by the admin, with the decision; nobody can edit them
+        match /auditLog/{docId} {
+          allow read: if isAdmin();
+          allow create: if (isAdmin() && request.resource.data.actorId == uid()) || isClubOwner(request.resource.data.actorId);
+          allow update, delete: if false;
+        }
+
+    match /audit_logs/{auditId} {
+
+      // General audit logs
+      allow read: if isAdmin();
+      allow create: if isSignedIn();
+      allow update, delete: if false;
+    }
+
+    // ==================================
+    // 5. SECURE ATTENDANCE (Member 2)
+    // ==================================
+
+    match /eventSecrets/{eventId} {
+
+      function ownsEvent() {
+        return isClubOwner(
+          get(/databases/$(database)/documents/events/$(eventId)).data.clubId
+        );
+      }
+
+      allow read: if ownsEvent();
+      allow create: if ownsEvent()
+        && request.resource.data.clubId == userData().get('clubId', '');
+      allow update, delete: if false;
+    }
+
+    match /codeDisplays/{displayId} {
+
+      allow read: if isAdmin() || isClubOwner(resource.data.clubId);
+      allow create: if isClubOwner(request.resource.data.clubId)
+        && request.resource.data.organiserId == request.auth.uid;
+      allow update: if isClubOwner(resource.data.clubId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastCounter', 'endedAt']);
+      allow delete: if false;
+    }
+
+    // R3, R4: one check-in per student per event, id = eventId_studentId.
+    // The student only sends a code (always Pending); only the event's club decides.
+    match /checkIns/{checkInId} {
+
+      function eventClubId(eventId) {
+        return get(eventPath(eventId)).data.clubId;
+      }
+
+      // Student sends or resends their own check-in. The server stamps the time,
+      // so a phone with a wrong clock can't make an old code look fresh (R3-S7, R4-S16).
+      function studentSubmits() {
+        let d = request.resource.data;
+        return isSignedIn()
+          && d.studentId == uid()
+          && checkInId == d.eventId + '_' + uid()
+          && d.method in ['QR', 'CODE']
+          && d.status == 'PENDING'
+          && d.serverSubmittedAt == request.time
+          && d.reason == null && d.nextStep == null && d.counter == null
+          && d.decidedBy == null && d.decidedAt == null
+          && d.keys().hasOnly(['eventId', 'clubId', 'studentId', 'studentName', 'deviceId', 'method',
+                               'sixDigits', 'qrCounter', 'qrSignature', 'online', 'submittedAt',
+                               'serverSubmittedAt', 'status', 'reason', 'nextStep', 'counter',
+                               'decidedAt', 'decidedBy', 'signature', 'keyId']);
+      }
+
+      // Club phone saves the result of checking a check-in
+      function clubDecides() {
+        return isClubOwner(resource.data.clubId)
+          && changedKeys().hasOnly(['status', 'reason', 'nextStep', 'counter', 'decidedBy', 'decidedAt'])
+          && request.resource.data.status in ['VERIFIED', 'REJECTED', 'NEEDS_REVIEW']
+          && request.resource.data.decidedBy == uid();
+      }
+
+      // R3-S6: club marks a student present by hand, always with a reason
+      function clubMarksPresent() {
+        let d = request.resource.data;
+        return isClubOwner(d.clubId)
+          && d.clubId == eventClubId(d.eventId)
+          && checkInId == d.eventId + '_' + d.studentId
+          && d.method == 'MANUAL'
+          && d.status == 'VERIFIED'
+          && d.decidedBy == uid()
+          && d.manualReason is string && d.manualReason.size() >= 3;
+      }
+
+      allow read: if isSignedIn()
+        && (resource == null
+          || resource.data.studentId == uid()
+          || isAdmin()
+          || isClubOwner(resource.data.clubId));
+
+      allow create: if studentSubmits() || clubMarksPresent();
+
+      // A Verified check-in can't be replaced by the student (R4-S7: no double check-in)
+      allow update: if (resource.data.studentId == uid() && resource.data.status != 'VERIFIED' && studentSubmits())
+        || clubDecides()
+        || (isClubOwner(resource.data.clubId) && clubMarksPresent());
+
+      allow delete: if false;
+    }
+
+    // R4-S17 AC4, R3-S10 AC2: each student registers their phone's check-in public key once.
+    // The private key never leaves the phone's Android Keystore. A new key later (phone reset)
+    // can't replace it, so those check-ins go to review instead (R4-S17 EX3).
+    match /deviceKeys/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && userId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['publicKey', 'keyId', 'deviceId', 'createdAt'])
+        && request.resource.data.publicKey is string
+        && request.resource.data.keyId is string
+        && (userData().get('deviceId', null) == null
+          || request.resource.data.deviceId == userData().get('deviceId', null));
+      allow update, delete: if false;
+    }
+
+    // R5: the ledger is append-only and is populated only by trusted backend code.
+    match /pointsEntries/{entryId} {
+      allow read: if isSignedIn() && (resource.data.studentId == uid() || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    match /pointsProcessingAlerts/{alertId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // R5-S17: keep an in-app copy even when push notifications are disabled or unavailable.
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.userId == uid();
+      allow update: if isSignedIn()
+        && resource.data.userId == uid()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read == true;
+      allow create, delete: if false;
+    }
+
+    // Appeals are created by the server callable so offline claims can be validated consistently.
+    match /appeals/{appealId} {
+      allow read: if isSignedIn() && (resource.data.studentId == uid() || isAdmin());
+      allow create, update, delete: if false;
+    }
+  }
+}

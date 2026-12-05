@@ -1,0 +1,120 @@
+
+
+package com.mdpgroup08.scpd
+
+import android.content.Context
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.mdpgroup08.scpd.data.local.AppDatabase
+import com.mdpgroup08.scpd.data.network.AndroidNetworkMonitor
+import com.mdpgroup08.scpd.data.network.NetworkMonitor
+import com.mdpgroup08.scpd.data.repository.AdminRepository
+import com.mdpgroup08.scpd.data.repository.AttendanceRepository
+import com.mdpgroup08.scpd.data.repository.FirebaseAttendanceRepository
+import com.mdpgroup08.scpd.data.repository.AuthRepository
+import com.mdpgroup08.scpd.data.repository.CheckInRepository
+import com.mdpgroup08.scpd.data.repository.EventRepository
+import com.mdpgroup08.scpd.data.repository.FirebaseAdminRepository
+import com.mdpgroup08.scpd.data.repository.FirebaseAuthRepository
+import com.mdpgroup08.scpd.data.repository.FirebaseEventRepository
+import com.mdpgroup08.scpd.data.repository.KeystoreHelper
+import com.mdpgroup08.scpd.data.repository.BookingRepository
+import com.mdpgroup08.scpd.data.repository.FirebaseBookingRepository
+import com.mdpgroup08.scpd.data.repository.FirebasePointsRepository
+import com.mdpgroup08.scpd.data.repository.PointsRepository
+import com.mdpgroup08.scpd.data.repository.FirebaseNotificationRepository
+import com.mdpgroup08.scpd.data.repository.NotificationRepository
+import com.mdpgroup08.scpd.data.repository.CheckInClaimRepository
+import com.mdpgroup08.scpd.data.repository.AppealRepository
+import com.mdpgroup08.scpd.data.repository.FirebaseAppealRepository
+import com.google.firebase.functions.FirebaseFunctions
+import com.mdpgroup08.scpd.reminders.ReminderScheduler
+import com.mdpgroup08.scpd.reminders.WorkManagerReminderScheduler
+
+/**
+ * Shared dependency container providing repositories,
+ * database access and helpers to ViewModels.
+ */
+class AppContainer(context: Context) {
+
+    private val auth: FirebaseAuth by lazy {
+        FirebaseAuth.getInstance()
+    }
+
+    private val firestore: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance()
+    }
+
+    val keystoreHelper: KeystoreHelper by lazy {
+        KeystoreHelper()
+    }
+
+    val deviceHelper: com.mdpgroup08.scpd.data.repository.DeviceHelper by lazy {
+        com.mdpgroup08.scpd.data.repository.DeviceHelper(context)
+    }
+
+    val authRepository: AuthRepository by lazy {
+        FirebaseAuthRepository(auth, firestore, keystoreHelper, deviceHelper)
+    }
+
+    val eventRepository: EventRepository by lazy {
+        FirebaseEventRepository(firestore)
+    }
+
+    val bookingRepository: BookingRepository by lazy {
+        FirebaseBookingRepository(firestore, auth) {
+            context.getSharedPreferences(
+                CheckInRepository.SESSION_PREFS, Context.MODE_PRIVATE
+            ).getString(CheckInRepository.LAST_ACCOUNT, null)
+        }
+    }
+
+    val adminRepository: AdminRepository by lazy {
+        FirebaseAdminRepository(firestore)
+    }
+
+    val pointsRepository: PointsRepository by lazy { FirebasePointsRepository(firestore, context) }
+
+    val notificationRepository: NotificationRepository by lazy { FirebaseNotificationRepository(firestore) }
+
+    val checkInClaimRepository: CheckInClaimRepository by lazy { CheckInClaimRepository() }
+
+    val appealRepository: AppealRepository by lazy {
+        FirebaseAppealRepository(firestore, FirebaseFunctions.getInstance("asia-southeast1"), pendingAppealDao)
+    }
+
+    // Secure check-in: event secrets, session log, check-ins (R3, R4)
+    val attendanceRepository: AttendanceRepository by lazy {
+        FirebaseAttendanceRepository(firestore)
+    }
+
+    val networkMonitor: NetworkMonitor by lazy {
+        AndroidNetworkMonitor(context)
+    }
+
+    // Local Room database
+    val appDatabase: AppDatabase by lazy {
+        AppDatabase.get(context)
+    }
+
+    // Local check-in DAO
+    val checkInDao by lazy {
+        appDatabase.checkInDao()
+    }
+
+    val pendingAppealDao by lazy { appDatabase.pendingAppealDao() }
+
+    // Repository for saving and retrieving offline check-ins
+    val checkInRepository: CheckInRepository by lazy {
+        CheckInRepository(
+            dao = checkInDao,
+            context = context.applicationContext,
+            auth = auth
+        )
+    }
+
+    val reminderScheduler: ReminderScheduler by lazy {
+        WorkManagerReminderScheduler(context)
+    }
+}
+
