@@ -33,8 +33,6 @@ data class PointsUiState(
     val hasMoreHistory: Boolean = false,
     val isLoadingMore: Boolean = false,
     val historyPageError: String? = null,
-
-    // Summary values are calculated from the complete points ledger.
     val totalPoints: Int = 0,
     val categoryTotals: Map<String, Int> = emptyMap()
 ) {
@@ -162,18 +160,46 @@ class PointsViewModel(
                     snapshot to online
                 }
                 .catch { error ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = error.message
-                            ?: "Couldn't load points."
-                    )
+
+                    val current = _uiState.value
+                    val online = networkMonitor.isOnline.value
+
+                    // A saved timestamp also counts as previously loaded
+                    // data, even when the student's confirmed balance is 0.
+                    val hasPreviouslyLoadedData =
+                        current.lastUpdated != null ||
+                                current.entries.isNotEmpty() ||
+                                current.totalPoints != 0 ||
+                                current.categoryTotals.isNotEmpty()
+
+                    if (hasPreviouslyLoadedData) {
+                        // Preserve the cached balance and history if the
+                        // Firestore listener fails while offline.
+                        _uiState.value = current.copy(
+                            isLoading = false,
+                            isOnline = online,
+                            error = null
+                        )
+                    } else {
+                        // Do not display an unconfirmed zero balance when
+                        // the student has never loaded their points.
+                        _uiState.value = current.copy(
+                            isLoading = false,
+                            isOnline = online,
+                            error = if (!online) {
+                                "Connect to the internet to load your points."
+                            } else {
+                                error.message
+                                    ?: "Couldn't load your points. Please try again."
+                            }
+                        )
+                    }
                 }
                 .collect { (snapshot, online) ->
 
                     val rows = snapshot.entries
 
-                    // Do not report zero as a confirmed balance if
-                    // the device is offline and no cached data exists.
+                    // No previously loaded data is available offline.
                     if (
                         !online &&
                         snapshot.isFromCache &&
@@ -188,14 +214,12 @@ class PointsViewModel(
                             categoryTotals = emptyMap(),
                             lastUpdated = null,
                             isOnline = false,
-                            error = "Could not load your points. Try again."
+                            error = "Connect to the internet to load your points."
                         )
                         return@collect
                     }
 
-                    // Use the complete-ledger event IDs supplied by
-                    // PointsRepository. This includes events whose
-                    // ledger entries are older than the first 20 rows.
+                    // Use complete-ledger event IDs supplied by the repository.
                     val processedEventIds =
                         snapshot.processedEventIds
 
@@ -214,13 +238,10 @@ class PointsViewModel(
                                     .first()
                                     ?: return@mapNotNull null
 
-                                // An event with an existing credit or
-                                // reversal must not appear as pending.
                                 if (event.id in processedEventIds) {
                                     return@mapNotNull null
                                 }
 
-                                // A cancelled event receives no points.
                                 if (
                                     event.status ==
                                     EventStatus.CANCELLED
@@ -325,7 +346,7 @@ class PointsViewModel(
                     }.getOrDefault(emptyList())
 
                     // Refresh event titles without changing ledger dates
-                    // or the actual credited/reversed point values.
+                    // or credited/reversed point values.
                     val currentTitles = runCatching {
                         eventRepository.getEventsByIds(
                             rows.map { it.eventId }
@@ -358,12 +379,8 @@ class PointsViewModel(
                         isOnline = online,
                         lastUpdated = snapshot.lastServerUpdate,
                         hasMoreHistory = snapshot.hasMore,
-
-                        // These values are calculated from the complete
-                        // ledger, not the currently displayed history page.
                         totalPoints = snapshot.totalPoints,
                         categoryTotals = snapshot.categoryTotals,
-
                         isLoadingMore = false,
                         historyPageError = null,
                         error = null
