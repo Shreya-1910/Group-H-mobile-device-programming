@@ -20,7 +20,39 @@ class FakeEventRepository(initial: List<Event> = sampleEvents()) : EventReposito
         list.filter { it.status == EventStatus.APPROVED && it.startTime >= now }
             .sortedBy { it.startTime }
     }
+    override suspend fun correctApprovedPoints(
+        eventId: String,
+        approvedPoints: Int,
+        reason: String
+    ) {
+        require(approvedPoints in 1..10) { "Points must be between 1 and 10." }
+        require(reason.trim().length >= 3) { "A correction reason is required." }
 
+        val event = store.value.find { it.id == eventId }
+            ?: throw EventDecisionException.NotFound
+
+        if (event.status != EventStatus.APPROVED ||
+            System.currentTimeMillis() >= event.startTime
+        ) {
+            throw EventDecisionException.AlreadyDecided
+        }
+
+        if (approvedPoints > event.requestedPoints) {
+            throw IllegalArgumentException("Points cannot exceed the requested value.")
+        }
+
+        store.value = store.value.map {
+            if (it.id == eventId) it.copy(approvedPoints = approvedPoints) else it
+        }
+
+        auditLog += AuditEntry(
+            actorId = "fake_admin",
+            action = "APPROVED_POINTS_CORRECTED",
+            targetId = eventId,
+            reason = reason.trim(),
+            timestamp = System.currentTimeMillis()
+        )
+    }
     override fun getEvent(id: String): Flow<Event?> = store.map { list -> list.find { it.id == id } }
 
     override fun getClubEvents(clubId: String): Flow<List<Event>> =
