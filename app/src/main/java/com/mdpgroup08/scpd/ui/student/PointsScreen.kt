@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ import java.text.DateFormat
 import java.util.Date
 
 private const val SEVEN_DAYS_MS = 7L * 24 * 60 * 60 * 1000
+private const val POINTS_TARGET = 200
 
 @Composable
 fun PointsScreen(
@@ -200,16 +202,22 @@ fun PointsScreen(
                         }
                     }
 
-                    // Progress and category breakdown.
-                    // S10 target functionality will be connected
-                    // separately once the target source is established.
+                    // S10: Progress towards the points target and category breakdown.
                     item {
+                        val progress = (
+                                state.total.toFloat() / POINTS_TARGET
+                                ).coerceIn(0f, 1f)
+
+                        val percentage = (progress * 100).toInt()
+                        val remaining = (POINTS_TARGET - state.total)
+                            .coerceAtLeast(0)
+
                         Card(
                             Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
                                     "Progress and categories",
@@ -218,8 +226,48 @@ fun PointsScreen(
                                 )
 
                                 Text(
-                                    "No target set",
+                                    "Progress towards $POINTS_TARGET points",
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        "${state.total} / $POINTS_TARGET pts",
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+
+                                    Text(
+                                        "$percentage%",
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                LinearProgressIndicator(
+                                    progress = progress,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(10.dp)
+                                )
+
+                                Text(
+                                    if (remaining > 0) {
+                                        "$remaining more points to reach your target."
+                                    } else {
+                                        "Congratulations! You have reached your points target."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                Text(
+                                    "Category breakdown",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
                                 )
 
                                 if (state.categories.isEmpty()) {
