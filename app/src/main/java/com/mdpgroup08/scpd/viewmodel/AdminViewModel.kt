@@ -3,8 +3,9 @@ package com.mdpgroup08.scpd.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mdpgroup08.scpd.data.model.AuditEntry
 import com.mdpgroup08.scpd.data.model.Appeal
+import com.mdpgroup08.scpd.data.model.AuditEntry
+import com.mdpgroup08.scpd.data.model.PointsHistoryItem
 import com.mdpgroup08.scpd.data.model.User
 import com.mdpgroup08.scpd.data.repository.AdminRepository
 import com.mdpgroup08.scpd.data.repository.AppealRepository
@@ -21,6 +22,14 @@ data class AdminUiState(
     val appeals: List<Appeal> = emptyList(),
     val appealDecisionNotes: Map<String, String> = emptyMap(),
     val flaggedAccounts: List<User> = emptyList(),
+
+    // R5-S16: points and appeal history search.
+    val pointsHistoryQuery: String = "",
+    val pointsHistory: List<PointsHistoryItem> = emptyList(),
+    val isPointsHistoryLoading: Boolean = false,
+    val pointsHistoryError: String? = null,
+    val hasSearchedPointsHistory: Boolean = false,
+
     val passcode2Fa: String = "",
     val is2FaVerified: Boolean = false,
     val targetId: String = "",
@@ -46,31 +55,106 @@ class AdminViewModel(
     init {
         viewModelScope.launch {
             adminRepository.getAuditLogs().collect { logs ->
-                _uiState.update { it.copy(auditLogs = logs) }
+                _uiState.update {
+                    it.copy(auditLogs = logs)
+                }
             }
         }
 
         viewModelScope.launch {
             appealRepository.observePendingForAdmin().collect { appeals ->
-                _uiState.update { it.copy(appeals = appeals) }
+                _uiState.update {
+                    it.copy(appeals = appeals)
+                }
             }
         }
 
         viewModelScope.launch {
             adminRepository.getFlaggedAccounts().collect { accounts ->
-                _uiState.update { it.copy(flaggedAccounts = accounts) }
+                _uiState.update {
+                    it.copy(flaggedAccounts = accounts)
+                }
+            }
+        }
+    }
+
+    // R5-S16: Update the student ID or event ID search query.
+    fun onPointsHistoryQueryChange(value: String) {
+        _uiState.update {
+            it.copy(
+                pointsHistoryQuery = value,
+                pointsHistory = emptyList(),
+                pointsHistoryError = null,
+                hasSearchedPointsHistory = false
+            )
+        }
+    }
+
+    // R5-S16: Search credits, reversals, appeal submissions and decisions.
+    fun searchPointsHistory() {
+        val query = _uiState.value.pointsHistoryQuery.trim()
+
+        if (query.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    pointsHistoryError = "Enter a student ID or event ID.",
+                    pointsHistory = emptyList(),
+                    hasSearchedPointsHistory = false
+                )
+            }
+            return
+        }
+
+        if (_uiState.value.isPointsHistoryLoading) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isPointsHistoryLoading = true,
+                    pointsHistoryError = null,
+                    pointsHistory = emptyList(),
+                    hasSearchedPointsHistory = false
+                )
+            }
+
+            try {
+                val results = adminRepository.searchPointsHistory(query)
+
+                _uiState.update {
+                    it.copy(
+                        isPointsHistoryLoading = false,
+                        pointsHistory = results,
+                        hasSearchedPointsHistory = true,
+                        pointsHistoryError = null
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isPointsHistoryLoading = false,
+                        pointsHistory = emptyList(),
+                        hasSearchedPointsHistory = true,
+                        pointsHistoryError = e.message
+                            ?: "Unable to retrieve points history. Please try again."
+                    )
+                }
             }
         }
     }
 
     fun on2FaPasscodeChange(value: String) {
         _uiState.update {
-            it.copy(passcode2Fa = value.filter(Char::isDigit).take(6), errorMessage = null)
+            it.copy(
+                passcode2Fa = value.filter(Char::isDigit).take(6),
+                errorMessage = null
+            )
         }
     }
 
     fun onTargetIdChange(value: String) {
-        _uiState.update { it.copy(targetId = value, errorMessage = null) }
+        _uiState.update {
+            it.copy(targetId = value, errorMessage = null)
+        }
     }
 
     fun onAttendanceStudentIdChange(value: String) {
@@ -80,17 +164,24 @@ class AdminViewModel(
     }
 
     fun onReasonChange(value: String) {
-        _uiState.update { it.copy(reason = value, errorMessage = null) }
+        _uiState.update {
+            it.copy(reason = value, errorMessage = null)
+        }
     }
 
     fun onNewEndYearChange(value: String) {
         _uiState.update {
-            it.copy(newEndYearInput = value.filter(Char::isDigit).take(4), errorMessage = null)
+            it.copy(
+                newEndYearInput = value.filter(Char::isDigit).take(4),
+                errorMessage = null
+            )
         }
     }
 
     fun onNewOrganiserEmailChange(value: String) {
-        _uiState.update { it.copy(newOrganiserEmailInput = value, errorMessage = null) }
+        _uiState.update {
+            it.copy(newOrganiserEmailInput = value, errorMessage = null)
+        }
     }
 
     fun onAppealDecisionReason(id: String, value: String) {
@@ -118,14 +209,20 @@ class AdminViewModel(
 
         if (decisionReason.length < 3) {
             _uiState.update {
-                it.copy(errorMessage = "Add a decision reason of at least 3 characters.")
+                it.copy(
+                    errorMessage = "Add a decision reason of at least 3 characters."
+                )
             }
             return
         }
 
         viewModelScope.launch {
             _uiState.update {
-                it.copy(isLoading = true, errorMessage = null, statusMessage = null)
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    statusMessage = null
+                )
             }
 
             try {
@@ -171,32 +268,44 @@ class AdminViewModel(
         val cleanReason = reason.trim()
 
         if (cleanEventId.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Event ID is required.") }
+            _uiState.update {
+                it.copy(errorMessage = "Event ID is required.")
+            }
             return
         }
 
         if (cleanStudentId.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Student ID is required.") }
+            _uiState.update {
+                it.copy(errorMessage = "Student ID is required.")
+            }
             return
         }
 
         if (cleanReason.length < 3) {
             _uiState.update {
-                it.copy(errorMessage = "Enter an invalidation reason of at least 3 characters.")
+                it.copy(
+                    errorMessage = "Enter an invalidation reason of at least 3 characters."
+                )
             }
             return
         }
 
         if (!networkIsAvailableForInvalidation()) {
             _uiState.update {
-                it.copy(errorMessage = "An internet connection is required to invalidate attendance.")
+                it.copy(
+                    errorMessage = "An internet connection is required to invalidate attendance."
+                )
             }
             return
         }
 
         viewModelScope.launch {
             _uiState.update {
-                it.copy(isLoading = true, errorMessage = null, statusMessage = null)
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    statusMessage = null
+                )
             }
 
             try {
@@ -249,7 +358,10 @@ class AdminViewModel(
     fun deactivateAccount() {
         executeAdminAction { adminUid, targetId, reason ->
             adminRepository.deactivateStudentAccount(
-                adminUid, targetId, reason, verified2Step = true
+                adminUid,
+                targetId,
+                reason,
+                verified2Step = true
             )
             "Account $targetId deactivated and future bookings cancelled."
         }
@@ -258,7 +370,10 @@ class AdminViewModel(
     fun reEnableAccount() {
         executeAdminAction { adminUid, targetId, reason ->
             adminRepository.reEnableStudentAccount(
-                adminUid, targetId, reason, verified2Step = true
+                adminUid,
+                targetId,
+                reason,
+                verified2Step = true
             )
             "Account $targetId re-enabled."
         }
@@ -276,7 +391,11 @@ class AdminViewModel(
 
         executeAdminAction { adminUid, targetId, reason ->
             adminRepository.updateStudentEndYear(
-                adminUid, targetId, newYear, reason, verified2Step = true
+                adminUid,
+                targetId,
+                newYear,
+                reason,
+                verified2Step = true
             )
             "Account $targetId end year set to $newYear."
         }
@@ -285,7 +404,10 @@ class AdminViewModel(
     fun releasePhone() {
         executeAdminAction { adminUid, targetId, reason ->
             adminRepository.releaseStudentPhone(
-                adminUid, targetId, reason, verified2Step = true
+                adminUid,
+                targetId,
+                reason,
+                verified2Step = true
             )
             "Device key released for account $targetId."
         }
@@ -299,14 +421,20 @@ class AdminViewModel(
             !android.util.Patterns.EMAIL_ADDRESS.matcher(newEmail).matches()
         ) {
             _uiState.update {
-                it.copy(errorMessage = "Enter a valid new organiser email address.")
+                it.copy(
+                    errorMessage = "Enter a valid new organiser email address."
+                )
             }
             return
         }
 
         executeAdminAction { adminUid, targetId, reason ->
             adminRepository.replaceClubOrganiser(
-                adminUid, targetId, newEmail, reason, verified2Step = true
+                adminUid,
+                targetId,
+                newEmail,
+                reason,
+                verified2Step = true
             )
             "Club organiser replaced with $newEmail."
         }
@@ -316,7 +444,11 @@ class AdminViewModel(
         if (_uiState.value.isLoading) return
 
         _uiState.update {
-            it.copy(isLoading = true, errorMessage = null, statusMessage = null)
+            it.copy(
+                isLoading = true,
+                errorMessage = null,
+                statusMessage = null
+            )
         }
 
         viewModelScope.launch {
@@ -353,20 +485,28 @@ class AdminViewModel(
 
         if (!state.is2FaVerified) {
             _uiState.update {
-                it.copy(errorMessage = "2-Step verification is required before acting.")
+                it.copy(
+                    errorMessage = "2-Step verification is required before acting."
+                )
             }
             return
         }
 
         if (state.targetId.isBlank() || state.reason.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = "Target ID and reason are required for all admin actions.")
+                it.copy(
+                    errorMessage = "Target ID and reason are required for all admin actions."
+                )
             }
             return
         }
 
         _uiState.update {
-            it.copy(isLoading = true, errorMessage = null, statusMessage = null)
+            it.copy(
+                isLoading = true,
+                errorMessage = null,
+                statusMessage = null
+            )
         }
 
         viewModelScope.launch {
