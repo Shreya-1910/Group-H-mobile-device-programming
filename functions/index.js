@@ -176,9 +176,11 @@ exports.registerNotificationToken = onCall(
   }
 );
 
-// ============================================================
-// PUSH NOTIFICATION DELIVERY
-// ============================================================
+ // ============================================================
+ // PUSH NOTIFICATION DELIVERY
+ // ============================================================
+
+const MAX_PUSH_ATTEMPTS = 4; // Initial attempt + 3 retries
 
 async function deliverPush(
   notificationRef,
@@ -195,17 +197,24 @@ async function deliverPush(
     retryTokens || user.get("notificationTokens") || [];
 
   const nextAttempts = attempts + 1;
+  const now = Date.now();
+  const firstAttemptAt = Number(
+    notification.pushFirstAttemptAt || now
+  );
 
   if (!tokens.length) {
     await notificationRef.set(
       {
-        pushStatus: "NO_DEVICE_TOKEN",
+        pushStatus:
+          nextAttempts < MAX_PUSH_ATTEMPTS
+            ? "RETRY_PENDING"
+            : "FAILED",
         pushAttempts: nextAttempts,
-        pushLastAttemptAt: Date.now(),
+        pushFirstAttemptAt: firstAttemptAt,
+        pushLastAttemptAt: now,
       },
       { merge: true }
     );
-
     return;
   }
 
@@ -258,9 +267,10 @@ async function deliverPush(
       notificationRef,
       {
         pushAttempts: nextAttempts,
-        pushLastAttemptAt: Date.now(),
+        pushFirstAttemptAt: firstAttemptAt,
+        pushLastAttemptAt: now,
         pushStatus: retry.length
-          ? nextAttempts < 3
+          ? nextAttempts < MAX_PUSH_ATTEMPTS
             ? "RETRY_PENDING"
             : "FAILED"
           : "SENT",
@@ -278,14 +288,23 @@ exports.deliverInAppNotification = onDocumentCreated(
   },
   async (event) => {
     const ref = event.data.ref;
+    const firstAttemptAt = Date.now();
 
     try {
-      await deliverPush(ref, event.data.data(), 0);
+      await deliverPush(
+        ref,
+        {
+          ...event.data.data(),
+          pushFirstAttemptAt: firstAttemptAt,
+        },
+        0
+      );
     } catch (error) {
       await ref.set(
         {
           pushStatus: "RETRY_PENDING",
           pushAttempts: 1,
+          pushFirstAttemptAt: firstAttemptAt,
           pushLastAttemptAt: Date.now(),
         },
         { merge: true }
@@ -302,7 +321,7 @@ exports.deliverInAppNotification = onDocumentCreated(
 
 exports.retryNotificationDelivery = onSchedule(
   {
-    schedule: "every 8 hours",
+    schedule: "every 6 hours",
     region: REGION,
     timeZone: "Asia/Singapore",
   },
@@ -317,10 +336,15 @@ exports.retryNotificationDelivery = onSchedule(
     for (const doc of pending.docs) {
       const row = doc.data();
 
+      const firstAttemptAt = Number(
+        row.pushFirstAttemptAt || row.pushLastAttemptAt || 0
+      );
+
+      const attempts = Number(row.pushAttempts || 0);
+
       if (
-        Number(row.pushLastAttemptAt || row.createdAt || 0) <
-          cutoff ||
-        Number(row.pushAttempts || 0) >= 3
+        firstAttemptAt < cutoff ||
+        attempts >= MAX_PUSH_ATTEMPTS
       ) {
         continue;
       }
@@ -329,18 +353,21 @@ exports.retryNotificationDelivery = onSchedule(
         await deliverPush(
           doc.ref,
           row,
-          Number(row.pushAttempts || 0),
+          attempts,
           row.pushTokens?.length ? row.pushTokens : null
         );
       } catch (error) {
-        const attempts = Number(row.pushAttempts || 0) + 1;
+        const nextAttempts = attempts + 1;
 
         await doc.ref.set(
           {
-            pushAttempts: attempts,
+            pushAttempts: nextAttempts,
+            pushFirstAttemptAt: firstAttemptAt,
             pushLastAttemptAt: Date.now(),
             pushStatus:
-              attempts < 3 ? "RETRY_PENDING" : "FAILED",
+              nextAttempts < MAX_PUSH_ATTEMPTS
+                ? "RETRY_PENDING"
+                : "FAILED",
           },
           { merge: true }
         );
@@ -354,6 +381,7 @@ exports.retryNotificationDelivery = onSchedule(
     }
   }
 );
+
 
 // ============================================================
 // R5: VERIFIED ATTENDANCE AND POINTS CREDIT
@@ -1055,6 +1083,7 @@ exports.reversePoints = onCall(
   }
 );
 
+
 // ============================================================
 // R5-S15: INVALIDATE ATTENDANCE AND REVERSE ALL CREDITS
 // ============================================================
@@ -1071,10 +1100,7 @@ exports.invalidateAttendance = onCall(
       .doc(request.auth.uid)
       .get();
 
-    if (
-      !admin.exists ||
-      admin.get("role") !== "ADMIN"
-    ) {
+    if (!admin.exists || admin.get("role") !== "ADMIN") {
       throw new HttpsError(
         "permission-denied",
         "Admin access required."
@@ -1085,9 +1111,9 @@ exports.invalidateAttendance = onCall(
 
     if (
       typeof eventId !== "string" ||
-      !eventId ||
+      !eventId.trim() ||
       typeof studentId !== "string" ||
-      !studentId ||
+      !studentId.trim() ||
       typeof reason !== "string" ||
       reason.trim().length < 3
     ) {
@@ -1097,9 +1123,13 @@ exports.invalidateAttendance = onCall(
       );
     }
 
+    const cleanEventId = eventId.trim();
+    const cleanStudentId = studentId.trim();
+    const cleanReason = reason.trim();
+
     const checkInRef = db
       .collection("checkIns")
-      .doc(`${eventId}_${studentId}`);
+      .doc(`${cleanEventId}_${cleanStudentId}`);
 
     const now = Date.now();
 
@@ -1113,20 +1143,48 @@ exports.invalidateAttendance = onCall(
         );
       }
 
+      // EX2: Refuse repeated invalidation and show the earlier reversal.
       if (checkIn.get("status") === "REJECTED") {
+        const previousReversalsQuery = db
+          .collection("pointsEntries")
+          .where("eventId", "==", cleanEventId)
+          .where("studentId", "==", cleanStudentId)
+          .where("status", "==", "REVERSED");
+
+        const previousReversals = await tx.get(
+          previousReversalsQuery
+        );
+
+        if (!previousReversals.empty) {
+          const details = previousReversals.docs
+            .map((doc) => {
+              const row = doc.data();
+              const date = row.createdAt
+                ? new Date(Number(row.createdAt)).toLocaleString("en-SG")
+                : "Date unavailable";
+
+              return `${Number(row.points || 0)} points reversed on ${date}. Reason: ${row.reason || "No reason recorded"}`;
+            })
+            .join("; ");
+
+          throw new HttpsError(
+            "failed-precondition",
+            `This attendance record has already been invalidated. Earlier reversal: ${details}`
+          );
+        }
+
         throw new HttpsError(
           "failed-precondition",
-          "This attendance record has already been invalidated."
+          "This attendance record has already been invalidated. No earlier points reversal was found."
         );
       }
 
       // Retrieve every credited entry for this student and event.
       // This includes normal credits and accepted appeal credits.
-
       const creditsQuery = db
         .collection("pointsEntries")
-        .where("eventId", "==", eventId)
-        .where("studentId", "==", studentId)
+        .where("eventId", "==", cleanEventId)
+        .where("studentId", "==", cleanStudentId)
         .where("status", "==", "CREDITED");
 
       const creditsSnapshot = await tx.get(creditsQuery);
@@ -1153,9 +1211,11 @@ exports.invalidateAttendance = onCall(
         ? await tx.get(appealRef)
         : null;
 
+      // EX1: If there are no credits, the attendance record is still
+      // rejected, but no reversal entry is created.
       tx.update(checkInRef, {
         status: "REJECTED",
-        reason: reason.trim(),
+        reason: cleanReason,
         nextStep:
           "This attendance record was invalidated by the s-CPD admin.",
         decidedBy: request.auth.uid,
@@ -1168,6 +1228,7 @@ exports.invalidateAttendance = onCall(
         const { doc, reversalRef } = creditRows[i];
         const reversal = reversalSnapshots[i];
 
+        // Never create a second reversal for the same credit.
         if (reversal.exists) continue;
 
         const row = doc.data();
@@ -1176,24 +1237,26 @@ exports.invalidateAttendance = onCall(
           .collection("notifications")
           .doc(notificationId("reversal", doc.id));
 
+        // Append a separate reversal entry.
+        // The original CREDITED entry is never modified or deleted.
         tx.create(reversalRef, {
-          studentId,
-          eventId,
+          studentId: cleanStudentId,
+          eventId: cleanEventId,
           eventTitle: row.eventTitle || "Event",
           category: row.category || "Other",
           points: row.points,
           status: "REVERSED",
-          reason: reason.trim(),
+          reason: cleanReason,
           createdAt: now,
           reversesEntryId: doc.id,
           actorId: request.auth.uid,
         });
 
         tx.create(notificationRef, {
-          userId: studentId,
+          userId: cleanStudentId,
           title: "Points reversed",
           message:
-            `${row.points} points for ${row.eventTitle || "your event"} were reversed: ${reason.trim()}`,
+            `${row.points} points for ${row.eventTitle || "your event"} were reversed: ${cleanReason}`,
           createdAt: now,
           read: false,
           target: "student_points",
@@ -1202,6 +1265,7 @@ exports.invalidateAttendance = onCall(
         reversedCount += 1;
       }
 
+      // EX3: Close a pending appeal linked to this attendance record.
       if (
         appealRef &&
         appeal?.exists &&
@@ -1211,7 +1275,7 @@ exports.invalidateAttendance = onCall(
           status: "DENIED",
           decidedBy: request.auth.uid,
           decidedAt: now,
-          decisionReason: reason.trim(),
+          decisionReason: cleanReason,
         });
 
         tx.create(
@@ -1219,10 +1283,10 @@ exports.invalidateAttendance = onCall(
             .collection("notifications")
             .doc(`appeal_${appealId}_DENIED`),
           {
-            userId: studentId,
+            userId: cleanStudentId,
             title: "Appeal declined",
             message:
-              `Your appeal was closed because the attendance record was invalidated: ${reason.trim()}`,
+              `Your appeal was closed because the attendance record was invalidated: ${cleanReason}`,
             createdAt: now,
             read: false,
             target: "student_points",
@@ -1236,7 +1300,7 @@ exports.invalidateAttendance = onCall(
           actorId: request.auth.uid,
           action: "ATTENDANCE_INVALIDATED",
           targetId: checkInRef.id,
-          reason: reason.trim(),
+          reason: cleanReason,
           reversedCreditCount: reversedCount,
           timestamp: now,
         }
@@ -2134,3 +2198,167 @@ exports.restoreNoShowOnVerifiedClaim = onDocumentUpdated(
     });
   }
 );
+// ============================================================
+// R5-S17: NOTIFY CLUB ORGANISERS ABOUT EVENT STATUS CHANGES
+// ============================================================
+
+exports.notifyClubEventStatusChanges = onDocumentUpdated(
+  {
+    document: "events/{eventId}",
+    region: REGION,
+  },
+  async (event) => {
+    const before = event.data.before.data();
+    const after = event.data.after.data();
+
+    // Only notify when the event status actually changes.
+    if (!before || !after || before.status === after.status) {
+      return;
+    }
+
+    const status = String(after.status || "").toUpperCase();
+
+    const statusMessages = {
+      APPROVED: {
+        title: "Event approved",
+        message: `Your event "${after.title || "Untitled event"}" has been approved.`,
+      },
+      REJECTED: {
+        title: "Event rejected",
+        message: `Your event "${after.title || "Untitled event"}" was rejected.${
+          after.rejectionReason
+            ? ` Reason: ${after.rejectionReason}`
+            : ""
+        }`,
+      },
+      EXPIRED: {
+        title: "Event expired",
+        message: `Your event "${after.title || "Untitled event"}" has expired.`,
+      },
+      CANCELLED: {
+        title: "Event cancelled",
+        message: `Your event "${after.title || "Untitled event"}" was cancelled.${
+          after.cancellationReason
+            ? ` Reason: ${after.cancellationReason}`
+            : ""
+        }`,
+      },
+    };
+
+    const notification = statusMessages[status];
+
+    // Ignore status changes that do not require an organiser notification.
+    if (!notification || !after.clubId) {
+      return;
+    }
+
+    // clubId is not the Firebase Auth UID.
+    // Find the actual club user documents.
+    const clubUsers = await db
+      .collection("users")
+      .where("clubId", "==", after.clubId)
+      .get();
+
+    const batch = db.batch();
+    let notificationCount = 0;
+
+    for (const userDoc of clubUsers.docs) {
+      if (
+        String(userDoc.get("role") || "").toUpperCase() !== "CLUB"
+      ) {
+        continue;
+      }
+
+      // Deterministic ID prevents duplicate notifications on trigger retries.
+      const notificationRef = db
+        .collection("notifications")
+        .doc(
+          `event_status_${event.params.eventId}_${status}_${userDoc.id}`
+        );
+
+      batch.set(
+        notificationRef,
+        {
+          userId: userDoc.id,
+          title: notification.title,
+          message: notification.message,
+          createdAt: Date.now(),
+          read: false,
+          target: "club_my_events",
+        },
+        { merge: true }
+      );
+
+      notificationCount++;
+    }
+
+    if (notificationCount > 0) {
+      await batch.commit();
+    }
+  }
+);
+// ============================================================
+// R5-S17 EX4: NOTIFY STUDENTS WHEN CHECK-IN WINDOW OPENS
+// ============================================================
+
+exports.notifyCheckInWindowOpened = onSchedule(
+  {
+    schedule: "every 1 minutes",
+    region: REGION,
+    timeZone: "Asia/Singapore",
+  },
+  async () => {
+    const now = Date.now();
+    const notificationWindowMs = 5 * 60 * 1000;
+
+    // Find approved events whose check-in window has just opened.
+    const events = await db
+      .collection("events")
+      .where("status", "==", "APPROVED")
+      .where("startTime", ">", now - notificationWindowMs)
+      .where("startTime", "<=", now)
+      .get();
+
+    for (const eventDoc of events.docs) {
+      const event = eventDoc.data();
+
+      if (Number(event.endTime || 0) <= now) {
+        continue;
+      }
+
+      // Only students with confirmed bookings receive the alert.
+      const bookings = await db
+        .collection("bookings")
+        .where("eventId", "==", eventDoc.id)
+        .where("status", "==", "CONFIRMED")
+        .get();
+
+      for (const bookingDoc of bookings.docs) {
+        const studentId = bookingDoc.get("studentId");
+
+        if (!studentId) continue;
+
+        // Deterministic ID prevents duplicate alerts on scheduler retries.
+        const notificationRef = db
+          .collection("notifications")
+          .doc(`checkin_open_${eventDoc.id}_${studentId}`);
+
+        await db.runTransaction(async (tx) => {
+          const existing = await tx.get(notificationRef);
+
+          if (existing.exists) return;
+
+          tx.create(notificationRef, {
+            userId: studentId,
+            title: "Check-in is now open",
+            message: `Check-in is now open for "${event.title || "your event"}".`,
+            createdAt: Date.now(),
+            read: false,
+            target: "student_my_events",
+          });
+        });
+      }
+    }
+  }
+);
+

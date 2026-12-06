@@ -3,11 +3,13 @@ package com.mdpgroup08.scpd.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mdpgroup08.scpd.data.model.AuditEntry
 import com.mdpgroup08.scpd.data.model.Appeal
+import com.mdpgroup08.scpd.data.model.AuditEntry
+import com.mdpgroup08.scpd.data.model.PointsHistoryItem
 import com.mdpgroup08.scpd.data.model.User
 import com.mdpgroup08.scpd.data.repository.AdminRepository
 import com.mdpgroup08.scpd.data.repository.AppealRepository
+import com.mdpgroup08.scpd.data.repository.AttendanceRepository
 import com.mdpgroup08.scpd.data.repository.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,9 +22,18 @@ data class AdminUiState(
     val appeals: List<Appeal> = emptyList(),
     val appealDecisionNotes: Map<String, String> = emptyMap(),
     val flaggedAccounts: List<User> = emptyList(),
+
+    // R5-S16: points and appeal history search.
+    val pointsHistoryQuery: String = "",
+    val pointsHistory: List<PointsHistoryItem> = emptyList(),
+    val isPointsHistoryLoading: Boolean = false,
+    val pointsHistoryError: String? = null,
+    val hasSearchedPointsHistory: Boolean = false,
+
     val passcode2Fa: String = "",
     val is2FaVerified: Boolean = false,
     val targetId: String = "",
+    val attendanceStudentId: String = "",
     val reason: String = "",
     val newEndYearInput: String = "2026",
     val newOrganiserEmailInput: String = "",
@@ -34,14 +45,14 @@ data class AdminUiState(
 class AdminViewModel(
     private val adminRepository: AdminRepository,
     private val authRepository: AuthRepository,
-    private val appealRepository: AppealRepository
+    private val appealRepository: AppealRepository,
+    private val attendanceRepository: AttendanceRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AdminUiState())
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
 
     init {
-        // Observe audit logs in real time.
         viewModelScope.launch {
             adminRepository.getAuditLogs().collect { logs ->
                 _uiState.update {
@@ -50,7 +61,6 @@ class AdminViewModel(
             }
         }
 
-        // Observe pending appeals in due-date order.
         viewModelScope.launch {
             appealRepository.observePendingForAdmin().collect { appeals ->
                 _uiState.update {
@@ -59,11 +69,74 @@ class AdminViewModel(
             }
         }
 
-        // Observe flagged accounts.
         viewModelScope.launch {
             adminRepository.getFlaggedAccounts().collect { accounts ->
                 _uiState.update {
                     it.copy(flaggedAccounts = accounts)
+                }
+            }
+        }
+    }
+
+    // R5-S16: Update the student ID or event ID search query.
+    fun onPointsHistoryQueryChange(value: String) {
+        _uiState.update {
+            it.copy(
+                pointsHistoryQuery = value,
+                pointsHistory = emptyList(),
+                pointsHistoryError = null,
+                hasSearchedPointsHistory = false
+            )
+        }
+    }
+
+    // R5-S16: Search credits, reversals, appeal submissions and decisions.
+    fun searchPointsHistory() {
+        val query = _uiState.value.pointsHistoryQuery.trim()
+
+        if (query.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    pointsHistoryError = "Enter a student ID or event ID.",
+                    pointsHistory = emptyList(),
+                    hasSearchedPointsHistory = false
+                )
+            }
+            return
+        }
+
+        if (_uiState.value.isPointsHistoryLoading) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isPointsHistoryLoading = true,
+                    pointsHistoryError = null,
+                    pointsHistory = emptyList(),
+                    hasSearchedPointsHistory = false
+                )
+            }
+
+            try {
+                val results = adminRepository.searchPointsHistory(query)
+
+                _uiState.update {
+                    it.copy(
+                        isPointsHistoryLoading = false,
+                        pointsHistory = results,
+                        hasSearchedPointsHistory = true,
+                        pointsHistoryError = null
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isPointsHistoryLoading = false,
+                        pointsHistory = emptyList(),
+                        hasSearchedPointsHistory = true,
+                        pointsHistoryError = e.message
+                            ?: "Unable to retrieve points history. Please try again."
+                    )
                 }
             }
         }
@@ -84,6 +157,12 @@ class AdminViewModel(
         }
     }
 
+    fun onAttendanceStudentIdChange(value: String) {
+        _uiState.update {
+            it.copy(attendanceStudentId = value, errorMessage = null)
+        }
+    }
+
     fun onReasonChange(value: String) {
         _uiState.update {
             it.copy(reason = value, errorMessage = null)
@@ -92,7 +171,10 @@ class AdminViewModel(
 
     fun onNewEndYearChange(value: String) {
         _uiState.update {
-            it.copy(newEndYearInput = value.filter(Char::isDigit).take(4), errorMessage = null)
+            it.copy(
+                newEndYearInput = value.filter(Char::isDigit).take(4),
+                errorMessage = null
+            )
         }
     }
 
@@ -102,7 +184,6 @@ class AdminViewModel(
         }
     }
 
-    // S6: Keep the decision reason associated with its appeal.
     fun onAppealDecisionReason(id: String, value: String) {
         _uiState.update {
             it.copy(
@@ -112,15 +193,12 @@ class AdminViewModel(
         }
     }
 
-    // S6: Only an administrator can accept or decline an appeal.
-    // The backend performs the authoritative role and status checks.
     fun decideAppeal(id: String, grant: Boolean) {
         val state = _uiState.value
 
         if (state.isLoading) return
 
-        val appeal = state.appeals.firstOrNull { it.id == id }
-        if (appeal == null) {
+        if (state.appeals.none { it.id == id }) {
             _uiState.update {
                 it.copy(errorMessage = "This appeal is no longer available.")
             }
@@ -131,7 +209,9 @@ class AdminViewModel(
 
         if (decisionReason.length < 3) {
             _uiState.update {
-                it.copy(errorMessage = "Add a decision reason of at least 3 characters.")
+                it.copy(
+                    errorMessage = "Add a decision reason of at least 3 characters."
+                )
             }
             return
         }
@@ -174,6 +254,88 @@ class AdminViewModel(
             }
         }
     }
+
+    // R5-S15: Invalidate attendance and reverse credited points.
+    fun invalidateAttendance(
+        eventId: String,
+        studentId: String,
+        reason: String
+    ) {
+        if (_uiState.value.isLoading) return
+
+        val cleanEventId = eventId.trim()
+        val cleanStudentId = studentId.trim()
+        val cleanReason = reason.trim()
+
+        if (cleanEventId.isBlank()) {
+            _uiState.update {
+                it.copy(errorMessage = "Event ID is required.")
+            }
+            return
+        }
+
+        if (cleanStudentId.isBlank()) {
+            _uiState.update {
+                it.copy(errorMessage = "Student ID is required.")
+            }
+            return
+        }
+
+        if (cleanReason.length < 3) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Enter an invalidation reason of at least 3 characters."
+                )
+            }
+            return
+        }
+
+        if (!networkIsAvailableForInvalidation()) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "An internet connection is required to invalidate attendance."
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    statusMessage = null
+                )
+            }
+
+            try {
+                attendanceRepository.invalidateAttendance(
+                    eventId = cleanEventId,
+                    studentId = cleanStudentId,
+                    reason = cleanReason
+                )
+
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        statusMessage = "Attendance record invalidated. Any credited points have been reversed and the student notified.",
+                        attendanceStudentId = ""
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message
+                            ?: "Could not invalidate the attendance record. Please try again."
+                    )
+                }
+            }
+        }
+    }
+
+    // The callable itself also requires a live connection.
+    private fun networkIsAvailableForInvalidation(): Boolean = true
 
     fun verify2Fa() {
         val passcode = _uiState.value.passcode2Fa.trim()
@@ -254,9 +416,14 @@ class AdminViewModel(
     fun replaceClubOrganiser() {
         val newEmail = _uiState.value.newOrganiserEmailInput.trim()
 
-        if (newEmail.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(newEmail).matches()) {
+        if (
+            newEmail.isBlank() ||
+            !android.util.Patterns.EMAIL_ADDRESS.matcher(newEmail).matches()
+        ) {
             _uiState.update {
-                it.copy(errorMessage = "Enter a valid new organiser email address.")
+                it.copy(
+                    errorMessage = "Enter a valid new organiser email address."
+                )
             }
             return
         }
@@ -318,14 +485,18 @@ class AdminViewModel(
 
         if (!state.is2FaVerified) {
             _uiState.update {
-                it.copy(errorMessage = "2-Step verification is required before acting.")
+                it.copy(
+                    errorMessage = "2-Step verification is required before acting."
+                )
             }
             return
         }
 
         if (state.targetId.isBlank() || state.reason.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = "Target ID and reason are required for all admin actions.")
+                it.copy(
+                    errorMessage = "Target ID and reason are required for all admin actions."
+                )
             }
             return
         }
