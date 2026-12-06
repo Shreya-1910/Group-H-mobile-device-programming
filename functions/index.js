@@ -32,6 +32,107 @@ function isValidPoints(value) {
 function isAlreadyExistsError(error) {
   return error.code === 6 || error.code === "already-exists";
 }
+// ============================================================
+// R5-S9: REPORT UNAUTHORISED POINTS MODIFICATION ATTEMPTS
+// ============================================================
+
+exports.reportPointsModificationAttempt = onCall(
+  { region: REGION },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in required.");
+    }
+
+    const userId = request.auth.uid;
+    const operation = String(
+      request.data?.operation || "UNKNOWN"
+    ).slice(0, 30);
+
+    const targetId = String(
+      request.data?.targetId || ""
+    ).slice(0, 128);
+
+    const userRef = db.collection("users").doc(userId);
+    const counterRef = db
+      .collection("securityCounters")
+      .doc(`points_modification_${userId}`);
+
+    const auditRef = db.collection("auditLog").doc();
+
+    const now = Date.now();
+    const thirtyDaysAgo = now - 30 * DAY_MS;
+
+    let attemptCount = 0;
+
+    await db.runTransaction(async (tx) => {
+      const [user, counter] = await Promise.all([
+        tx.get(userRef),
+        tx.get(counterRef),
+      ]);
+
+      if (!user.exists) {
+        throw new HttpsError(
+          "not-found",
+          "User profile not found."
+        );
+      }
+
+      const previousStart = Number(
+        counter.get("windowStartedAt") || 0
+      );
+
+      const previousCount =
+        previousStart >= thirtyDaysAgo
+          ? Number(counter.get("attemptCount") || 0)
+          : 0;
+
+      attemptCount = previousCount + 1;
+
+      tx.set(counterRef, {
+        userId,
+        attemptCount,
+        windowStartedAt:
+          previousStart >= thirtyDaysAgo
+            ? previousStart
+            : now,
+        lastAttemptAt: now,
+      });
+
+      tx.create(auditRef, {
+        actorId: userId,
+        action: "POINTS_MODIFICATION_ATTEMPT",
+        targetId,
+        operation,
+        reason: "Unauthorised points modification attempt reported.",
+        timestamp: now,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      if (attemptCount >= 3) {
+        tx.set(
+          userRef,
+          { flaggedForReview: true },
+          { merge: true }
+        );
+
+        tx.create(db.collection("auditLog").doc(), {
+          actorId: userId,
+          action: "POINTS_MODIFICATION_LIMIT_EXCEEDED",
+          targetId: userId,
+          reason:
+            `${attemptCount} reported points modification attempts within 30 days.`,
+          timestamp: now,
+        });
+      }
+    });
+
+    return {
+      recorded: true,
+      attemptCount,
+      flagged: attemptCount >= 3,
+    };
+  }
+);
 
 // ============================================================
 // NOTIFICATION TOKEN REGISTRATION
