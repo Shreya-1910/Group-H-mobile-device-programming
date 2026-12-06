@@ -1,5 +1,6 @@
 package com.mdpgroup08.scpd.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -264,6 +265,8 @@ class EventDetailsViewModel(
                     BookingException.AlreadyOnWaitlist -> "You're already on the waitlist."
                 }
             } catch (e: Exception) {
+                // Shows the real cause in Logcat (filter: EventDetails), e.g. PERMISSION_DENIED from the security rules
+                runCatching { Log.e("EventDetails", "Booking action failed", e) }  // runCatching: Log isn't available in unit tests
                 "Couldn't complete that. Check your connection and try again."
             }
             _uiState.update { it.copy(isWorking = false, message = message) }
