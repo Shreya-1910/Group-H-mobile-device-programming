@@ -53,8 +53,8 @@ class RegisterViewModel(
         val state = _uiState.value
         if (!state.canSubmit) return
 
-        if (!state.email.endsWith("@student.university.edu")) {
-            _uiState.update { it.copy(errorMessage = "Email must be a university student email (@student.university.edu)") }
+        if (!state.email.endsWith("@nottingham.edu.my")) {
+            _uiState.update { it.copy(errorMessage = "Email must be a university email ending in @nottingham.edu.my") }
             return
         }
 

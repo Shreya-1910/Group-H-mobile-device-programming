@@ -16,6 +16,7 @@ import com.mdpgroup08.scpd.data.repository.CheckInRepository
 /** Handles logging out, so the navigation code never calls Firebase directly. */
 class SessionViewModel(
     private val authRepository: AuthRepository,
+    private val appDatabase: com.mdpgroup08.scpd.data.local.AppDatabase,
     private val context: Context
 ) : ViewModel() {
     private val _isDeactivated = MutableStateFlow(false)
@@ -66,6 +67,21 @@ class SessionViewModel(
     }
 
     fun signOut() {
-        authRepository.signOut()
+        viewModelScope.launch {
+            try {
+                // R6-S12 AC1 & EX3: Clear safe local data before signing out
+                appDatabase.checkInDao().clearSyncedRecords()
+                
+                // Clear any session-specific shared preferences if needed here
+                context.getSharedPreferences(CheckInRepository.SESSION_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .clear()
+                    .apply()
+            } catch (e: Exception) {
+                // Ignore any DB issues, we must sign out regardless
+            } finally {
+                authRepository.signOut()
+            }
+        }
     }
 }

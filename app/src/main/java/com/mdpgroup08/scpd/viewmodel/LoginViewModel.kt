@@ -92,13 +92,29 @@ class LoginViewModel(
         
         _uiState.update { it.copy(isLoading = true, forgotMessage = null) }
         viewModelScope.launch {
-            authRepository.sendPasswordResetEmail(state.forgotPasswordEmail)
-            _uiState.update { 
-                it.copy(
-                    isLoading = false,
-                    showForgotDialog = false,
-                    forgotMessage = "If the email is registered, a password reset link has been sent (R6-S3 AC1/AC2)."
-                ) 
+            try {
+                authRepository.sendPasswordResetEmail(state.forgotPasswordEmail)
+                _uiState.update { 
+                    it.copy(
+                        isLoading = false,
+                        showForgotDialog = false,
+                        forgotMessage = "If the email is registered, a password reset link has been sent."
+                    ) 
+                }
+            } catch (e: SignInException) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        forgotMessage = messageFor(e.error)
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        forgotMessage = "Failed to send reset email. Try again later."
+                    )
+                }
             }
         }
     }
@@ -108,8 +124,10 @@ class LoginViewModel(
         fun messageFor(error: SignInError): String = when (error) {
             SignInError.WRONG_CREDENTIALS -> "The email or password is incorrect" // EX1 generic error
             SignInError.BLOCKED_15_MINS -> "Too many wrong attempts. You are blocked for 15 minutes." // AC2 requirement
+            SignInError.RESET_BLOCKED_1_HOUR -> "Too many reset requests. Please wait 1 hour." // R6-S3 EX3
             SignInError.TOO_MANY_ATTEMPTS -> "Too many attempts. Please wait a few minutes and try again."
             SignInError.NO_CONNECTION -> "No internet connection. Check your connection and try again."
+            SignInError.UNVERIFIED_EMAIL -> "Please verify your email first."
             SignInError.NO_ROLE -> "This account has no role yet. Please contact the s-CPD office."
             SignInError.ACCOUNT_DEACTIVATED -> "This account has been deactivated."
             SignInError.UNKNOWN -> "Something went wrong. Please try again."

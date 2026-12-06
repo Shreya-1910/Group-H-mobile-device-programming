@@ -11,13 +11,16 @@ import com.mdpgroup08.scpd.data.model.StudyDetails
 import com.mdpgroup08.scpd.data.model.User
 import com.mdpgroup08.scpd.data.model.UserRole
 import kotlinx.coroutines.tasks.await
+import android.content.SharedPreferences
 
 /** Why a sign-in failed (R6-S1). */
 enum class SignInError {
     WRONG_CREDENTIALS,
     TOO_MANY_ATTEMPTS,
     BLOCKED_15_MINS,
+    RESET_BLOCKED_1_HOUR,
     NO_CONNECTION,
+    UNVERIFIED_EMAIL,
     NO_ROLE,
     ACCOUNT_DEACTIVATED,
     UNKNOWN
@@ -71,13 +74,15 @@ class FirebaseAuthRepository(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val keystoreHelper: KeystoreHelper = KeystoreHelper(),
-    private val deviceHelper: DeviceHelper? = null
+    private val deviceHelper: DeviceHelper? = null,
+    private val prefs: SharedPreferences? = null
 ) : AuthRepository {
 
     companion object {
         // R6-S1 AC2: 5 wrong passwords block account for 15 minutes (900,000 ms)
         private const val MAX_FAILED_ATTEMPTS = 5
         private const val BLOCK_DURATION_MS = 15 * 60 * 1000L
+        private const val PREF_RESET_HISTORY = "reset_password_history"
 
         private val failedAttemptsMap = mutableMapOf<String, Int>()
         private val blockedUntilMap = mutableMapOf<String, Long>()
@@ -114,18 +119,31 @@ class FirebaseAuthRepository(
         }
 
         // 3. Read role and account status from Firestore
-        val user = currentUser()
+        var user = currentUser()
         if (user == null) {
             auth.signOut()
             throw SignInException(SignInError.NO_ROLE)
+        }
+
+        val role = UserRole.fromString(user.role)
+
+        // R6-S1 EX7: Newly registered student accounts (status = PENDING_VERIFICATION) must verify email before first login.
+        // Accounts that are already ACTIVE (previously logged in or manually set) do not need email verification.
+        if (role == UserRole.STUDENT && user.accountStatus == AccountStatus.PENDING_VERIFICATION.name) {
+            if (auth.currentUser?.isEmailVerified == false) {
+                auth.signOut()
+                throw SignInException(SignInError.UNVERIFIED_EMAIL)
+            }
+
+            // Activated on first successful login after email verification
+            firestore.collection("users").document(user.id).update("accountStatus", AccountStatus.ACTIVE.name).await()
+            user = user.copy(accountStatus = AccountStatus.ACTIVE.name)
         }
 
         if (user.accountStatus == AccountStatus.DEACTIVATED.name) {
             auth.signOut()
             throw SignInException(SignInError.ACCOUNT_DEACTIVATED)
         }
-
-        val role = UserRole.fromString(user.role)
         if (role == null) {
             auth.signOut()
             throw SignInException(SignInError.NO_ROLE)
@@ -259,10 +277,23 @@ class FirebaseAuthRepository(
     }
 
     override suspend fun sendPasswordResetEmail(email: String) {
+        val now = System.currentTimeMillis()
+        val historyStr = prefs?.getString(PREF_RESET_HISTORY, "") ?: ""
+        val history = historyStr.split(",").mapNotNull { it.toLongOrNull() }.filter { now - it < 60 * 60 * 1000L }
+
+        if (history.size >= 3) {
+            throw SignInException(SignInError.RESET_BLOCKED_1_HOUR)
+        }
+
         try {
             auth.sendPasswordResetEmail(email.trim().lowercase()).await()
+            val newHistory = (history + now).joinToString(",")
+            prefs?.edit()?.putString(PREF_RESET_HISTORY, newHistory)?.apply()
         } catch (e: Exception) {
             // Ignore error (R6-S3 AC2): don't leak registered emails
+            // Still count it as an attempt to prevent probing
+            val newHistory = (history + now).joinToString(",")
+            prefs?.edit()?.putString(PREF_RESET_HISTORY, newHistory)?.apply()
         }
     }
 

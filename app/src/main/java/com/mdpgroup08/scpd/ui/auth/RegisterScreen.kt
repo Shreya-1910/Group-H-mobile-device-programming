@@ -93,7 +93,7 @@ fun RegisterContent(
     ) {
         Text("Student Registration", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Register with your university email (R6-S1)",
+            "Register with your university email",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -129,7 +129,7 @@ fun RegisterContent(
         )
         Spacer(Modifier.height(16.dp))
 
-        Text("Study Details (R6-S4)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        Text("Study Details", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
 
         OutlinedTextField(

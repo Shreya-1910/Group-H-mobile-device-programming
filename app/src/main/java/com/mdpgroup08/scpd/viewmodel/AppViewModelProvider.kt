@@ -31,6 +31,7 @@ object AppViewModelProvider {
         initializer {
             SessionViewModel(
                 scpdApplication().container.authRepository,
+                scpdApplication().container.appDatabase,
                 scpdApplication().applicationContext
             )
         }

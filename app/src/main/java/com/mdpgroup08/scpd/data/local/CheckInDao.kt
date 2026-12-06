@@ -80,4 +80,8 @@ interface CheckInDao {
 
     @Query("SELECT COUNT(*) FROM check_in_records WHERE accountId = :accountId AND uploadedAt IS NULL AND status = 'COULDNT_SYNC'")
     fun observeCouldntSyncCount(accountId: String): Flow<Int>
+
+    // Safe sign out: delete all successfully synced records
+    @Query("DELETE FROM check_in_records WHERE uploadedAt IS NOT NULL")
+    suspend fun clearSyncedRecords()
 }

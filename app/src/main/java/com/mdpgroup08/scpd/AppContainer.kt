@@ -54,7 +54,7 @@ class AppContainer(context: Context) {
     }
 
     val authRepository: AuthRepository by lazy {
-        FirebaseAuthRepository(auth, firestore, keystoreHelper, deviceHelper)
+        FirebaseAuthRepository(auth, firestore, keystoreHelper, deviceHelper, context.getSharedPreferences("auth_prefs", Context.MODE_PRIVATE))
     }
 
     val eventRepository: EventRepository by lazy {

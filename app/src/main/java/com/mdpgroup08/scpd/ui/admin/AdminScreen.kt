@@ -39,7 +39,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.mdpgroup08.scpd.data.model.AuditEntry
 import com.mdpgroup08.scpd.data.model.Appeal
 import com.mdpgroup08.scpd.data.model.PointsHistoryItem
 import com.mdpgroup08.scpd.data.model.User
@@ -67,21 +66,16 @@ fun AdminScreen(
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Audit Log") }
+                text = { Text("Appeals (${state.appeals.size})") }
             )
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
-                text = { Text("Appeals (${state.appeals.size})") }
+                text = { Text("Flagged (${state.flaggedAccounts.size})") }
             )
             Tab(
                 selected = selectedTab == 3,
                 onClick = { selectedTab = 3 },
-                text = { Text("Flagged (${state.flaggedAccounts.size})") }
-            )
-            Tab(
-                selected = selectedTab == 4,
-                onClick = { selectedTab = 4 },
                 text = { Text("Points History") }
             )
         }
@@ -95,18 +89,22 @@ fun AdminScreen(
                 onReasonChange = viewModel::onReasonChange,
                 onNewEndYearChange = viewModel::onNewEndYearChange,
                 onNewOrganiserEmailChange = viewModel::onNewOrganiserEmailChange,
+                onNewRoleChange = viewModel::onNewRoleChange,
+                onCreateClubEmailChange = viewModel::onCreateClubEmailChange,
+                onCreateClubPasswordChange = viewModel::onCreateClubPasswordChange,
+                onCreateClubIdChange = viewModel::onCreateClubIdChange,
                 onDeactivateAccount = viewModel::deactivateAccount,
                 onReEnableAccount = viewModel::reEnableAccount,
                 onUpdateEndYear = viewModel::updateEndYear,
                 onReleasePhone = viewModel::releasePhone,
                 onReplaceOrganiser = viewModel::replaceClubOrganiser,
+                onChangeUserRole = viewModel::changeUserRole,
+                onCreateClubAccount = viewModel::createClubAccount,
                 onRunDailyCheck = viewModel::runDailyGraduationCheck,
                 onInvalidateAttendance = viewModel::invalidateAttendance
             )
 
-            1 -> AuditLogContent(logs = state.auditLogs)
-
-            2 -> AppealQueueContent(
+            1 -> AppealQueueContent(
                 appeals = state.appeals,
                 notes = state.appealDecisionNotes,
                 error = state.errorMessage,
@@ -114,20 +112,15 @@ fun AdminScreen(
                 onDecide = viewModel::decideAppeal
             )
 
-            3 -> FlaggedAccountsContent(accounts = state.flaggedAccounts)
+            2 -> FlaggedAccountsContent(accounts = state.flaggedAccounts)
 
-            4 -> PointsHistoryContent(
+            3 -> PointsHistoryContent(
                 state = state,
                 onQueryChange = viewModel::onPointsHistoryQueryChange,
                 onSearch = viewModel::searchPointsHistory
             )
         }
     }
-}
-
-@Composable
-fun AuditLogContent(logs: List<AuditEntry>) {
-    AuditLogScreen()
 }
 
 @Composable
@@ -240,11 +233,17 @@ fun AdminToolsContent(
     onReasonChange: (String) -> Unit,
     onNewEndYearChange: (String) -> Unit,
     onNewOrganiserEmailChange: (String) -> Unit,
+    onNewRoleChange: (String) -> Unit,
+    onCreateClubEmailChange: (String) -> Unit,
+    onCreateClubPasswordChange: (String) -> Unit,
+    onCreateClubIdChange: (String) -> Unit,
     onDeactivateAccount: () -> Unit,
     onReEnableAccount: () -> Unit,
     onUpdateEndYear: () -> Unit,
     onReleasePhone: () -> Unit,
     onReplaceOrganiser: () -> Unit,
+    onChangeUserRole: () -> Unit,
+    onCreateClubAccount: () -> Unit,
     onRunDailyCheck: () -> Unit,
     onInvalidateAttendance: (String, String, String) -> Unit
 ) {
@@ -260,7 +259,7 @@ fun AdminToolsContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            "Admin Security & Action Center (R6-S6)",
+            "Admin Security & Action Center",
             style = MaterialTheme.typography.titleLarge
         )
 
@@ -356,11 +355,19 @@ fun AdminToolsContent(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                OutlinedTextField(
+                    value = state.newRoleInput,
+                    onValueChange = onNewRoleChange,
+                    label = { Text("New Role (STUDENT / CLUB / ADMIN)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
             }
         }
 
         Text(
-            "Invalidate Attendance (R5-S15)",
+            "Invalidate Attendance",
             style = MaterialTheme.typography.titleMedium
         )
 
@@ -459,6 +466,14 @@ fun AdminToolsContent(
             ) {
                 Text("Re-enable Account")
             }
+
+            Button(
+                onClick = onChangeUserRole,
+                enabled = state.is2FaVerified && !state.isLoading,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Change Role")
+            }
         }
 
         Row(
@@ -487,6 +502,73 @@ fun AdminToolsContent(
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Replace Organiser")
+            }
+        }
+
+        Text(
+            "Create Club Account",
+            style = MaterialTheme.typography.titleMedium
+        )
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Provision a new club account",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Text(
+                    "Club accounts are created by the admin tool and linked to a specific club ID. They are not bound by university email domain restrictions."
+                )
+
+                OutlinedTextField(
+                    value = state.createClubEmail,
+                    onValueChange = onCreateClubEmailChange,
+                    label = { Text("Club Login Email") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                OutlinedTextField(
+                    value = state.createClubPassword,
+                    onValueChange = onCreateClubPasswordChange,
+                    label = { Text("Default Password") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                OutlinedTextField(
+                    value = state.createClubId,
+                    onValueChange = onCreateClubIdChange,
+                    label = { Text("Club ID (e.g. club_robotics)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Button(
+                    onClick = onCreateClubAccount,
+                    enabled = state.is2FaVerified &&
+                            !state.isLoading &&
+                            state.createClubEmail.isNotBlank() &&
+                            state.createClubPassword.isNotBlank() &&
+                            state.createClubId.isNotBlank() &&
+                            state.reason.trim().length >= 3,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Create Club Account")
+                }
+
+                Text(
+                    "Requires admin 2FA verification and a justification reason of at least 3 characters in the Reason field above.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -540,7 +622,7 @@ private fun PointsHistoryContent(
             .padding(16.dp)
     ) {
         Text(
-            "Credit and Reversal History (R5-S16)",
+            "Credit and Reversal History",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )

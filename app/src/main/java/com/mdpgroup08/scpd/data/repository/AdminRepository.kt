@@ -81,6 +81,25 @@ interface AdminRepository {
         verified2Step: Boolean
     )
 
+    /** Changes a user's role (R6-S9). */
+    suspend fun changeUserRole(
+        adminUid: String,
+        targetUserId: String,
+        newRole: String,
+        reason: String,
+        verified2Step: Boolean
+    )
+
+    /** Creates a new club account using a backend function (R6-S10). */
+    suspend fun createClubAccount(
+        adminUid: String,
+        email: String,
+        password: String,
+        clubId: String,
+        reason: String,
+        verified2Step: Boolean
+    )
+
     /** Gets list of flagged accounts (R6-S19). */
     fun getFlaggedAccounts(): Flow<List<User>>
 
@@ -649,6 +668,71 @@ class FirebaseAdminRepository(
         awaitClose {
             listener1.remove()
             listener2.remove()
+        }
+    }
+
+    override suspend fun changeUserRole(
+        adminUid: String,
+        targetUserId: String,
+        newRole: String,
+        reason: String,
+        verified2Step: Boolean
+    ) {
+        performAdminAction(
+            adminUid,
+            "CHANGE_ROLE",
+            targetUserId,
+            reason,
+            verified2Step
+        ) {
+            firestore.collection("users").document(targetUserId)
+                .update("role", newRole)
+                .await()
+        }
+    }
+
+    override suspend fun createClubAccount(
+        adminUid: String,
+        email: String,
+        password: String,
+        clubId: String,
+        reason: String,
+        verified2Step: Boolean
+    ) {
+        performAdminAction(
+            adminUid,
+            "CREATE_CLUB_ACCOUNT",
+            clubId,
+            reason,
+            verified2Step
+        ) {
+            val primaryApp = com.google.firebase.FirebaseApp.getInstance()
+            val context = primaryApp.applicationContext
+            val options = primaryApp.options
+            val tempAppName = "ClubApp_${System.currentTimeMillis()}"
+
+            val tempApp = com.google.firebase.FirebaseApp.initializeApp(context, options, tempAppName)
+            val tempAuth = com.google.firebase.auth.FirebaseAuth.getInstance(tempApp)
+
+            try {
+                val authResult = tempAuth.createUserWithEmailAndPassword(email.trim(), password).await()
+                val newUid = authResult.user?.uid ?: throw IllegalStateException("Failed to get UID for new club account")
+
+                val userMap = mapOf(
+                    "id" to newUid,
+                    "email" to email.trim().lowercase(),
+                    "role" to UserRole.CLUB.name,
+                    "clubId" to clubId.trim(),
+                    "name" to clubId.trim(),
+                    "accountStatus" to AccountStatus.ACTIVE.name,
+                    "pdpaAccepted" to true,
+                    "createdAt" to System.currentTimeMillis()
+                )
+
+                firestore.collection("users").document(newUid).set(userMap).await()
+            } finally {
+                tempApp.delete()
+            }
         }
     }
 }

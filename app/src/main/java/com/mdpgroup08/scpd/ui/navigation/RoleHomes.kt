@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import android.os.StatFs
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -318,10 +319,7 @@ fun StudentHome(onLogOut: () -> Unit) {
                 }
 
                 composable("student_profile") {
-                    ComingSoonScreen("Profile", onLogOut = {
-                        requestLogout()
-                    })
-                    ProfileScreen(onLogOut = onLogOut)
+                    ProfileScreen(onLogOut = { requestLogout() })
                 }
 
                 // R2-S1, R2-S2: browse and search approved events
@@ -619,7 +617,14 @@ private fun BottomBar(
             val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
             NavigationBarItem(
                 icon = { Icon(tab.icon, contentDescription = tab.label) },
-                label = { Text(tab.label) },
+                label = {
+                    Text(
+                        text = tab.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                alwaysShowLabel = true,
                 selected = selected,
                 onClick = {
                     navController.navigate(tab.route) {
@@ -631,34 +636,6 @@ private fun BottomBar(
                     }
                 }
             )
-        }
-    }
-}
-
-@Composable
-fun ComingSoonScreen(
-    title: String,
-    onLogOut: (() -> Unit)? = null
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Coming soon",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (onLogOut != null) {
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onLogOut) {
-                Text("Log out")
-            }
         }
     }
 }

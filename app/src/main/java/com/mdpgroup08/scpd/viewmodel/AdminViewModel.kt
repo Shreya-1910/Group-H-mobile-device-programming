@@ -33,6 +33,10 @@ data class AdminUiState(
     val passcode2Fa: String = "",
     val is2FaVerified: Boolean = false,
     val targetId: String = "",
+    val newRoleInput: String = "",
+    val createClubEmail: String = "",
+    val createClubPassword: String = "",
+    val createClubId: String = "",
     val attendanceStudentId: String = "",
     val reason: String = "",
     val newEndYearInput: String = "2026",
@@ -182,6 +186,22 @@ class AdminViewModel(
         _uiState.update {
             it.copy(newOrganiserEmailInput = value, errorMessage = null)
         }
+    }
+
+    fun onNewRoleChange(value: String) {
+        _uiState.update { it.copy(newRoleInput = value.uppercase(), errorMessage = null) }
+    }
+
+    fun onCreateClubEmailChange(value: String) {
+        _uiState.update { it.copy(createClubEmail = value, errorMessage = null) }
+    }
+
+    fun onCreateClubPasswordChange(value: String) {
+        _uiState.update { it.copy(createClubPassword = value, errorMessage = null) }
+    }
+
+    fun onCreateClubIdChange(value: String) {
+        _uiState.update { it.copy(createClubId = value, errorMessage = null) }
     }
 
     fun onAppealDecisionReason(id: String, value: String) {
@@ -437,6 +457,78 @@ class AdminViewModel(
                 verified2Step = true
             )
             "Club organiser replaced with $newEmail."
+        }
+    }
+
+    fun changeUserRole() {
+        val newRole = _uiState.value.newRoleInput.trim()
+        if (newRole !in listOf("STUDENT", "CLUB", "ADMIN")) {
+            _uiState.update { it.copy(errorMessage = "Role must be STUDENT, CLUB, or ADMIN") }
+            return
+        }
+
+        executeAdminAction { adminUid, targetId, reason ->
+            adminRepository.changeUserRole(
+                adminUid = adminUid,
+                targetUserId = targetId,
+                newRole = newRole,
+                reason = reason,
+                verified2Step = true
+            )
+            "User role changed to $newRole for account $targetId."
+        }
+    }
+
+    fun createClubAccount() {
+        val email = _uiState.value.createClubEmail.trim()
+        val password = _uiState.value.createClubPassword.trim()
+        val clubId = _uiState.value.createClubId.trim()
+        
+        if (email.isBlank() || password.isBlank() || clubId.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Email, password, and club ID are required.") }
+            return
+        }
+        
+        // Temporarily use targetId field constraints to check reason 
+        val reason = _uiState.value.reason.trim()
+        if (reason.length < 3) {
+            _uiState.update { it.copy(errorMessage = "Reason must be at least 3 characters.") }
+            return
+        }
+
+        _uiState.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
+        viewModelScope.launch {
+            try {
+                val adminUser = authRepository.currentUser()
+                if (adminUser?.role != "ADMIN") throw IllegalArgumentException("Admin required")
+                val adminUid = adminUser.id
+                
+                adminRepository.createClubAccount(
+                    adminUid = adminUid,
+                    email = email,
+                    password = password,
+                    clubId = clubId,
+                    reason = reason,
+                    verified2Step = _uiState.value.is2FaVerified
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        statusMessage = "Club account created for $clubId.",
+                        createClubEmail = "",
+                        createClubPassword = "",
+                        createClubId = "",
+                        reason = "" // clear reason
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Failed to create club account"
+                    )
+                }
+            }
         }
     }
 
