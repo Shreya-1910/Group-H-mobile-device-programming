@@ -21,20 +21,24 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
         }
 
+        // Same matching as the app's UserRole.fromString: ignores case and spaces,
+        // so "Student", "student" and "STUDENT " all count as a student
+        function role() {
+          return string(userData().get('role', '')).trim().lower();
+        }
+
         function isAdmin() {
-          return userExists()
-            && (userData().get('role', '') == 'ADMIN' || userData().get('role', '') == 'admin');
+          return userExists() && role() == 'admin';
         }
 
         function isClub() {
           return userExists()
-            && (userData().get('role', '') == 'CLUB' || userData().get('role', '') == 'club')
+            && role() == 'club'
             && userData().get('clubId', '') != '';
         }
 
         function isStudent() {
-          return userExists()
-            && (userData().get('role', '') == 'STUDENT' || userData().get('role', '') == 'student');
+          return userExists() && role() == 'student';
         }
 
         function isClubOwner(clubId) {
