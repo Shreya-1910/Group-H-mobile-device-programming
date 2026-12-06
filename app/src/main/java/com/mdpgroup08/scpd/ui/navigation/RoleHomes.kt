@@ -396,17 +396,39 @@ private fun ConnectivityBanner() {
     }
 }
 
+
 /** Club home. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClubHome(onLogOut: () -> Unit) {
     val tabNav = rememberNavController()
 
+    val notificationsViewModel: NotificationsViewModel =
+        viewModel(factory = AppViewModelProvider.Factory)
+    val notifications by notificationsViewModel.uiState.collectAsStateWithLifecycle()
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Club Portal") },
                 actions = {
+                    IconButton(
+                        onClick = { tabNav.navigate("club_notifications") }
+                    ) {
+                        BadgedBox(badge = {
+                            if (notifications.unreadCount > 0) {
+                                Badge {
+                                    Text(notifications.unreadCount.toString())
+                                }
+                            }
+                        }) {
+                            Icon(
+                                Icons.Filled.Notifications,
+                                contentDescription = "Notifications"
+                            )
+                        }
+                    }
+
                     IconButton(onClick = onLogOut) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ExitToApp,
@@ -427,45 +449,83 @@ fun ClubHome(onLogOut: () -> Unit) {
         ) {
             composable("club_my_events") {
                 MyEventsScreen(
-                    onCreateEvent = { tabNav.navigate("club_create_event") },
-                    onEditDraft = { draftId -> tabNav.navigate("club_create_event/$draftId") },
-                    onGenerateQr = { eventId -> tabNav.navigate("club_check_in/$eventId") },
-                    onCopyEvent = { eventId -> tabNav.navigate("club_copy_event/$eventId") }
+                    onCreateEvent = {
+                        tabNav.navigate("club_create_event")
+                    },
+                    onEditDraft = { draftId ->
+                        tabNav.navigate("club_create_event/$draftId")
+                    },
+                    onGenerateQr = { eventId ->
+                        tabNav.navigate("club_check_in/$eventId")
+                    },
+                    onCopyEvent = { eventId ->
+                        tabNav.navigate("club_copy_event/$eventId")
+                    }
                 )
             }
 
             composable("club_create_event") {
-                CreateEventScreen(onSaved = { tabNav.navigate("club_my_events") })
+                CreateEventScreen(
+                    onSaved = {
+                        tabNav.navigate("club_my_events")
+                    }
+                )
             }
 
             composable("club_create_event/{draftId}") { backStackEntry ->
-                val draftId = backStackEntry.arguments?.getString("draftId") ?: ""
-                CreateEventScreen(draftId = draftId, onSaved = { tabNav.navigate("club_my_events") })
+                val draftId =
+                    backStackEntry.arguments?.getString("draftId") ?: ""
+
+                CreateEventScreen(
+                    draftId = draftId,
+                    onSaved = {
+                        tabNav.navigate("club_my_events")
+                    }
+                )
             }
 
-            // R1-S11: a new draft filled from a rejected, cancelled or expired event
+            // R1-S11: Copy a rejected, cancelled or expired event.
             composable("club_copy_event/{eventId}") { backStackEntry ->
-                val eventId = backStackEntry.arguments?.getString("eventId") ?: ""
-                CreateEventScreen(copyFromId = eventId, onSaved = { tabNav.navigate("club_my_events") })
+                val eventId =
+                    backStackEntry.arguments?.getString("eventId") ?: ""
+
+                CreateEventScreen(
+                    copyFromId = eventId,
+                    onSaved = {
+                        tabNav.navigate("club_my_events")
+                    }
+                )
             }
 
-            // R3-S1, R4-S23: rotating signed code for one event (eventId read by ShowCodeViewModel)
+            // R3-S1, R4-S23: Rotating signed check-in code.
             composable("club_check_in/{eventId}") { backStackEntry ->
-                val eventId = backStackEntry.arguments?.getString("eventId") ?: ""
+                val eventId =
+                    backStackEntry.arguments?.getString("eventId") ?: ""
+
                 ShowCodeScreen(
-                    onBack = { tabNav.popBackStack() },
-                    onViewList = { tabNav.navigate("club_attendance/$eventId") }
+                    onBack = {
+                        tabNav.popBackStack()
+                    },
+                    onViewList = {
+                        tabNav.navigate("club_attendance/$eventId")
+                    }
                 )
             }
 
             composable("club_check_in") {
-                ClubCheckInScreen(onOpenEvent = { id -> tabNav.navigate("club_check_in/$id") })
+                ClubCheckInScreen(
+                    onOpenEvent = { id ->
+                        tabNav.navigate("club_check_in/$id")
+                    }
+                )
             }
 
-            // R3-S5, R3-S6: attendance list with Mark present
+            // R3-S5, R3-S6: Attendance list.
             composable("club_attendance") {
                 ClubCheckInScreen(
-                    onOpenEvent = { id -> tabNav.navigate("club_attendance/$id") },
+                    onOpenEvent = { id ->
+                        tabNav.navigate("club_attendance/$id")
+                    },
                     title = "Attendance",
                     subtitle = "See who has checked in, and mark students present by hand.",
                     buttonLabel = "View attendance"
@@ -473,11 +533,26 @@ fun ClubHome(onLogOut: () -> Unit) {
             }
 
             composable("club_attendance/{eventId}") {
-                AttendanceScreen(onBack = { tabNav.popBackStack() })
+                AttendanceScreen(
+                    onBack = {
+                        tabNav.popBackStack()
+                    }
+                )
             }
 
             composable("club_profile") {
                 ClubProfileScreen(onLogOut = onLogOut)
+            }
+
+            // R5-S17: In-app notifications for club organisers.
+            composable("club_notifications") {
+                NotificationsScreen(
+                    onOpenTarget = {
+                        tabNav.navigate("club_my_events") {
+                            launchSingleTop = true
+                        }
+                    }
+                )
             }
         }
     }
