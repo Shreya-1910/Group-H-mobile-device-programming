@@ -5,8 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.mdpgroup08.scpd.ScpdApplication
 import androidx.lifecycle.createSavedStateHandle
+import com.mdpgroup08.scpd.ScpdApplication
 
 /**
  * Creates every ViewModel with its repositories.
@@ -61,7 +61,8 @@ object AppViewModelProvider {
             AdminViewModel(
                 c.adminRepository,
                 c.authRepository,
-                c.appealRepository
+                c.appealRepository,
+                c.attendanceRepository
             )
         }
 
@@ -84,18 +85,29 @@ object AppViewModelProvider {
                 c.checkInRepository
             )
         }
+
         initializer {
             val c = scpdApplication().container
-            AdminApprovalViewModel(c.eventRepository, c.authRepository, c.networkMonitor)
+
+            AdminApprovalViewModel(
+                c.eventRepository,
+                c.authRepository,
+                c.networkMonitor
+            )
         }
 
         initializer {
             val c = scpdApplication().container
-            MarketplaceViewModel(c.eventRepository, c.networkMonitor)
+
+            MarketplaceViewModel(
+                c.eventRepository,
+                c.networkMonitor
+            )
         }
 
         initializer {
             val c = scpdApplication().container
+
             EventDetailsViewModel(
                 createSavedStateHandle(),
                 c.eventRepository,
@@ -106,55 +118,105 @@ object AppViewModelProvider {
 
         initializer {
             val c = scpdApplication().container
-            StudentRemindersViewModel(c.bookingRepository, c.eventRepository, c.reminderScheduler)
-        }
 
-        initializer {
-            val c = scpdApplication().container
-            StudentEventsViewModel(
-                c.bookingRepository, c.eventRepository, c.networkMonitor,
-                attendanceRepository = c.attendanceRepository, authRepository = c.authRepository
+            StudentRemindersViewModel(
+                c.bookingRepository,
+                c.eventRepository,
+                c.reminderScheduler
             )
         }
 
         initializer {
             val c = scpdApplication().container
-            ForYouViewModel(c.eventRepository, c.bookingRepository)
+
+            StudentEventsViewModel(
+                c.bookingRepository,
+                c.eventRepository,
+                c.networkMonitor,
+                attendanceRepository = c.attendanceRepository,
+                authRepository = c.authRepository
+            )
         }
 
         initializer {
             val c = scpdApplication().container
-            PointsViewModel(c.authRepository, c.pointsRepository, c.networkMonitor, c.bookingRepository, c.eventRepository, c.attendanceRepository)
+
+            ForYouViewModel(
+                c.eventRepository,
+                c.bookingRepository
+            )
         }
 
         initializer {
             val c = scpdApplication().container
-            NotificationsViewModel(c.authRepository, c.notificationRepository)
+
+            PointsViewModel(
+                c.authRepository,
+                c.pointsRepository,
+                c.networkMonitor,
+                c.bookingRepository,
+                c.eventRepository,
+                c.attendanceRepository
+            )
         }
 
         initializer {
             val c = scpdApplication().container
-            AppealViewModel(c.authRepository, c.appealRepository, c.networkMonitor, scpdApplication().applicationContext)
+
+            NotificationsViewModel(
+                c.authRepository,
+                c.notificationRepository
+            )
+        }
+
+        initializer {
+            val c = scpdApplication().container
+
+            AppealViewModel(
+                c.authRepository,
+                c.appealRepository,
+                c.networkMonitor,
+                scpdApplication().applicationContext
+            )
         }
 
         // ---- Secure check-in (R3, R4) ----
         initializer {
             val c = scpdApplication().container
-            ClubCheckInViewModel(c.eventRepository, c.authRepository)
+
+            ClubCheckInViewModel(
+                c.eventRepository,
+                c.authRepository
+            )
         }
 
         initializer {
             val c = scpdApplication().container
-            ShowCodeViewModel(createSavedStateHandle(), c.eventRepository, c.attendanceRepository, c.authRepository, c.networkMonitor)
+
+            ShowCodeViewModel(
+                createSavedStateHandle(),
+                c.eventRepository,
+                c.attendanceRepository,
+                c.authRepository,
+                c.networkMonitor
+            )
         }
 
         initializer {
             val c = scpdApplication().container
-            AttendanceViewModel(createSavedStateHandle(), c.eventRepository, c.attendanceRepository, c.authRepository, c.networkMonitor)
+
+            AttendanceViewModel(
+                createSavedStateHandle(),
+                c.eventRepository,
+                c.attendanceRepository,
+                c.authRepository,
+                c.networkMonitor
+            )
         }
 
         initializer {
             val c = scpdApplication().container
+
             StudentCheckInViewModel(
                 c.bookingRepository,
                 c.eventRepository,
@@ -170,6 +232,7 @@ object AppViewModelProvider {
 
         initializer {
             val c = scpdApplication().container
+
             ProfileViewModel(
                 c.authRepository,
                 c.bookingRepository,
@@ -181,6 +244,7 @@ object AppViewModelProvider {
 
         initializer {
             val c = scpdApplication().container
+
             AdminProfileViewModel(
                 c.authRepository,
                 c.eventRepository,
@@ -191,6 +255,7 @@ object AppViewModelProvider {
 
         initializer {
             val c = scpdApplication().container
+
             ClubProfileViewModel(
                 c.authRepository,
                 c.eventRepository,
@@ -207,4 +272,3 @@ fun CreationExtras.scpdApplication(): ScpdApplication =
     this[
         ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY
     ] as ScpdApplication
-

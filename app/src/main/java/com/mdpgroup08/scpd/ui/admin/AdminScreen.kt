@@ -1,3 +1,4 @@
+
 package com.mdpgroup08.scpd.ui.admin
 
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,9 +77,12 @@ fun AdminScreen(
                 onUpdateEndYear = viewModel::updateEndYear,
                 onReleasePhone = viewModel::releasePhone,
                 onReplaceOrganiser = viewModel::replaceClubOrganiser,
-                onRunDailyCheck = viewModel::runDailyGraduationCheck
+                onRunDailyCheck = viewModel::runDailyGraduationCheck,
+                onInvalidateAttendance = viewModel::invalidateAttendance
             )
+
             1 -> AuditLogContent(logs = state.auditLogs)
+
             2 -> AppealQueueContent(
                 appeals = state.appeals,
                 notes = state.appealDecisionNotes,
@@ -86,6 +90,7 @@ fun AdminScreen(
                 onNoteChange = viewModel::onAppealDecisionReason,
                 onDecide = viewModel::decideAppeal
             )
+
             3 -> FlaggedAccountsContent(accounts = state.flaggedAccounts)
         }
     }
@@ -105,35 +110,75 @@ private fun AppealQueueContent(
     onDecide: (String, Boolean) -> Unit
 ) {
     val dateFormat = remember { SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()) }
+
     if (appeals.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Text("No pending appeals.")
         }
     } else {
-        LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+        LazyColumn(
+            Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            error?.let { message ->
+                item { Text(message, color = MaterialTheme.colorScheme.error) }
+            }
+
             items(appeals, key = { it.id }) { appeal ->
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${appeal.targetType} appeal · ${appeal.eventTitle.ifBlank { appeal.eventId }}", fontWeight = FontWeight.Bold)
+                    Column(
+                        Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "${appeal.targetType} appeal · ${appeal.eventTitle.ifBlank { appeal.eventId }}",
+                            fontWeight = FontWeight.Bold
+                        )
                         Text("Student: ${appeal.studentId}")
                         Text("Submitted: ${dateFormat.format(Date(appeal.createdAt))}")
                         Text(
-                            if (System.currentTimeMillis() > appeal.dueAt) "OVERDUE · due ${dateFormat.format(Date(appeal.dueAt))}"
-                            else "Due ${dateFormat.format(Date(appeal.dueAt))}",
-                            color = if (System.currentTimeMillis() > appeal.dueAt) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            if (System.currentTimeMillis() > appeal.dueAt) {
+                                "OVERDUE · due ${dateFormat.format(Date(appeal.dueAt))}"
+                            } else {
+                                "Due ${dateFormat.format(Date(appeal.dueAt))}"
+                            },
+                            color = if (System.currentTimeMillis() > appeal.dueAt) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                         Text("Student note: ${appeal.reason}")
+
                         OutlinedTextField(
                             value = notes[appeal.id].orEmpty(),
                             onValueChange = { onNoteChange(appeal.id, it) },
                             label = { Text("Decision reason") },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { onDecide(appeal.id, true) }, modifier = Modifier.weight(1f)) { Text("Accept") }
-                            OutlinedButton(onClick = { onDecide(appeal.id, false) }, modifier = Modifier.weight(1f)) { Text("Decline") }
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { onDecide(appeal.id, true) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Accept")
+                            }
+
+                            OutlinedButton(
+                                onClick = { onDecide(appeal.id, false) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Decline")
+                            }
                         }
                     }
                 }
@@ -156,8 +201,13 @@ fun AdminToolsContent(
     onUpdateEndYear: () -> Unit,
     onReleasePhone: () -> Unit,
     onReplaceOrganiser: () -> Unit,
-    onRunDailyCheck: () -> Unit
+    onRunDailyCheck: () -> Unit,
+    onInvalidateAttendance: (String, String, String) -> Unit
 ) {
+    var invalidationEventId by remember { mutableStateOf("") }
+    var invalidationStudentId by remember { mutableStateOf("") }
+    var invalidationReason by remember { mutableStateOf("") }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -165,20 +215,36 @@ fun AdminToolsContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Admin Security & Action Center (R6-S6)", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Admin Security & Action Center (R6-S6)",
+            style = MaterialTheme.typography.titleLarge
+        )
 
-        // Step 1: 2FA Verification (R6-S6 AC1)
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            )
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Step 1: Admin 2-Step Verification", style = MaterialTheme.typography.titleMedium)
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Step 1: Admin 2-Step Verification",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
                 Text(
                     if (state.is2FaVerified) "STATUS: VERIFIED" else "STATUS: NOT VERIFIED",
-                    color = if (state.is2FaVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    color = if (state.is2FaVerified) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
                     fontWeight = FontWeight.Bold
                 )
+
                 if (!state.is2FaVerified) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -192,28 +258,39 @@ fun AdminToolsContent(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f)
                         )
-                        Button(onClick = onVerify2Fa) { Text("Verify") }
+
+                        Button(onClick = onVerify2Fa) {
+                            Text("Verify")
+                        }
                     }
                 }
             }
         }
 
-        // Step 2: Action Inputs (Target & Reason required - R6-S6 AC1)
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Step 2: Target & Justification", style = MaterialTheme.typography.titleMedium)
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Step 2: Target & Justification",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
                 OutlinedTextField(
                     value = state.targetId,
                     onValueChange = onTargetIdChange,
                     label = { Text("Target ID (User ID / Event ID / Appeal ID)") },
                     modifier = Modifier.fillMaxWidth()
                 )
+
                 OutlinedTextField(
                     value = state.reason,
                     onValueChange = onReasonChange,
                     label = { Text("Reason (Required for audit log)") },
                     modifier = Modifier.fillMaxWidth()
                 )
+
                 OutlinedTextField(
                     value = state.newEndYearInput,
                     onValueChange = onNewEndYearChange,
@@ -221,6 +298,7 @@ fun AdminToolsContent(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
+
                 OutlinedTextField(
                     value = state.newOrganiserEmailInput,
                     onValueChange = onNewOrganiserEmailChange,
@@ -231,17 +309,99 @@ fun AdminToolsContent(
             }
         }
 
-        // Admin Actions
-        Text("Admin Actions (Target & Reason Required)", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Invalidate Attendance (R5-S15)",
+            style = MaterialTheme.typography.titleMedium
+        )
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Invalidate a student's attendance record",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Text(
+                    "The original points credit is retained. If points were credited, a separate reversal is created and the student is notified."
+                )
+
+                OutlinedTextField(
+                    value = invalidationEventId,
+                    onValueChange = { invalidationEventId = it },
+                    label = { Text("Event ID") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                OutlinedTextField(
+                    value = invalidationStudentId,
+                    onValueChange = { invalidationStudentId = it },
+                    label = { Text("Student ID") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                OutlinedTextField(
+                    value = invalidationReason,
+                    onValueChange = { invalidationReason = it.take(500) },
+                    label = { Text("Reason for invalidation") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2
+                )
+
+                Button(
+                    onClick = {
+                        onInvalidateAttendance(
+                            invalidationEventId.trim(),
+                            invalidationStudentId.trim(),
+                            invalidationReason.trim()
+                        )
+                    },
+                    enabled = state.is2FaVerified &&
+                            !state.isLoading &&
+                            invalidationEventId.isNotBlank() &&
+                            invalidationStudentId.isNotBlank() &&
+                            invalidationReason.trim().length >= 3,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text("Invalidate Attendance and Reverse Points")
+                }
+
+                Text(
+                    "Requires admin verification and a reason of at least 3 characters.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Text(
+            "Admin Actions (Target & Reason Required)",
+            style = MaterialTheme.typography.titleMedium
+        )
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Button(
                 onClick = onDeactivateAccount,
                 enabled = state.is2FaVerified && !state.isLoading,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error
+                ),
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Disable Account")
             }
+
             Button(
                 onClick = onReEnableAccount,
                 enabled = state.is2FaVerified && !state.isLoading,
@@ -251,7 +411,10 @@ fun AdminToolsContent(
             }
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Button(
                 onClick = onUpdateEndYear,
                 enabled = state.is2FaVerified && !state.isLoading,
@@ -259,6 +422,7 @@ fun AdminToolsContent(
             ) {
                 Text("Extend Study")
             }
+
             OutlinedButton(
                 onClick = onReleasePhone,
                 enabled = state.is2FaVerified && !state.isLoading,
@@ -266,6 +430,7 @@ fun AdminToolsContent(
             ) {
                 Text("Release Phone Key")
             }
+
             OutlinedButton(
                 onClick = onReplaceOrganiser,
                 enabled = state.is2FaVerified && !state.isLoading,
@@ -274,7 +439,7 @@ fun AdminToolsContent(
                 Text("Replace Organiser")
             }
         }
-        
+
         Button(
             onClick = onRunDailyCheck,
             enabled = !state.isLoading,
@@ -284,22 +449,31 @@ fun AdminToolsContent(
         }
 
         if (state.isLoading) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
         }
 
         state.statusMessage?.let {
-            Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
 
         state.errorMessage?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
 
         Spacer(modifier = Modifier.height(100.dp))
     }
 }
 
-// Audit Log Screen (used by admin_audit bottom tab)
 @Composable
 fun AuditLogScreen(
     viewModel: AdminViewModel = viewModel(factory = AppViewModelProvider.Factory)
@@ -311,9 +485,20 @@ fun AuditLogScreen(
     val groupedLogs = logs.groupBy { dateGroupFormat.format(Date(it.timestamp)) }
 
     Column(Modifier.fillMaxSize()) {
-        Text("Audit Log", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 16.dp))
-        Text("Admin Console", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 16.dp))
-        
+        Text(
+            "Audit Log",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp)
+        )
+
+        Text(
+            "Admin Console",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, bottom = 16.dp)
+        )
+
         if (logs.isEmpty()) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -336,6 +521,7 @@ fun AuditLogScreen(
                             modifier = Modifier.padding(top = 8.dp)
                         )
                     }
+
                     items(dailyLogs) { entry ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -343,18 +529,42 @@ fun AuditLogScreen(
                             verticalAlignment = Alignment.Top
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(entry.action, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-                                Text("Actor: ${entry.actorId} • Target: ${entry.targetId}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    entry.action,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+
+                                Text(
+                                    "Actor: ${entry.actorId} • Target: ${entry.targetId}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(dateFormat.format(Date(entry.timestamp)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        dateFormat.format(Date(entry.timestamp)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
                                     Card(
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                        ),
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
                                         Text(
                                             if (entry.verified2Fa) "2FA Verified" else "No 2FA",
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.padding(
+                                                horizontal = 8.dp,
+                                                vertical = 2.dp
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
@@ -364,9 +574,10 @@ fun AuditLogScreen(
                         }
                     }
                 }
-                
+
                 item {
                     Spacer(Modifier.height(16.dp))
+
                     OutlinedButton(
                         onClick = { /* Export CSV */ },
                         modifier = Modifier.fillMaxWidth(),
@@ -374,6 +585,7 @@ fun AuditLogScreen(
                     ) {
                         Text("Export log (CSV)")
                     }
+
                     Spacer(modifier = Modifier.height(100.dp))
                 }
             }
@@ -399,21 +611,36 @@ fun FlaggedAccountsContent(accounts: List<com.mdpgroup08.scpd.data.model.User>) 
             items(accounts) { user ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(user.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            user.name,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
                         Spacer(Modifier.height(4.dp))
+
                         Text("Email: ${user.email}", style = MaterialTheme.typography.bodyMedium)
-                        Text("Target ID: ${user.id}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Status: ${user.accountStatus}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        Text(
+                            "Target ID: ${user.id}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Status: ${user.accountStatus}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+
                         user.expectedEndYear?.let {
                             Text("Expected End Year: $it", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
             }
+
             item {
                 Spacer(modifier = Modifier.height(100.dp))
             }
         }
     }
 }
-
