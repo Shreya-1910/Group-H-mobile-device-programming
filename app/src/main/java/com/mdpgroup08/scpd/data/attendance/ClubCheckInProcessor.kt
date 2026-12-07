@@ -73,17 +73,25 @@ class ClubCheckInProcessor(
         )
         // R4-S17 AC2/AC4, R3-S10 AC2: was it signed by the student's registered phone, unchanged?
         // a missing key is fetched again next time, in case it was registered a moment ago
-        val key = keys[checkIn.studentId]
-            ?: repository.deviceKey(checkIn.studentId)?.also { keys[checkIn.studentId] = it }
-        val signatureCheck = CheckInSigner.check(
+        val cached = keys[checkIn.studentId]
+        val key = cached ?: repository.deviceKey(checkIn.studentId)?.also { keys[checkIn.studentId] = it }
+        fun checkWith(k: com.mdpgroup08.scpd.data.repository.DeviceKey?) = CheckInSigner.check(
             payload = checkIn.signedPayload(),
             signature = checkIn.signature,
             keyId = checkIn.keyId,
             recordDeviceId = checkIn.deviceId,
-            registeredKey = key?.publicKey,
-            registeredKeyId = key?.keyId,
-            registeredDeviceId = key?.deviceId
+            registeredKey = k?.publicKey,
+            registeredKeyId = k?.keyId,
+            registeredDeviceId = k?.deviceId
         )
+        var signatureCheck = checkWith(key)
+        // The remembered key may be out of date (the student's phone was registered again while
+        // this screen was open), so a failed check is repeated once with a fresh copy.
+        if (signatureCheck != CheckInSigner.Check.VALID && cached != null) {
+            val fresh = repository.deviceKey(checkIn.studentId)
+            if (fresh != null) keys[checkIn.studentId] = fresh else keys.remove(checkIn.studentId)
+            signatureCheck = checkWith(fresh)
+        }
         val context = CheckInVerifier.Context(
             eventId = event.id,
             secret = secret,

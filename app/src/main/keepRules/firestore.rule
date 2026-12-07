@@ -388,7 +388,8 @@ service cloud.firestore {
           && d.keys().hasOnly(['eventId', 'clubId', 'studentId', 'studentName', 'deviceId', 'method',
                                'sixDigits', 'qrCounter', 'qrSignature', 'online', 'submittedAt',
                                'serverSubmittedAt', 'status', 'reason', 'nextStep', 'counter',
-                               'decidedAt', 'decidedBy', 'signature', 'keyId']);
+                               'decidedAt', 'decidedBy', 'signature', 'keyId',
+                               'sessionExpiredOver30Days']);
       }
 
       // Club phone saves the result of checking a check-in

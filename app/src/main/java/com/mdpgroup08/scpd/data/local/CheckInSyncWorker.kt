@@ -54,7 +54,8 @@ class CheckInSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
                         deviceId = record.deviceId,
                         method = AttendanceMethod.valueOf(record.method.name),
                         sixDigits = record.sixDigits,
-                        qrCounter = record.codeCounter,
+                        // A typed code was signed with no QR counter; sending 0 would break the signature
+                        qrCounter = if (record.method == CheckInMethod.QR) record.codeCounter else null,
                         qrSignature = record.qrSignature,
                         online = record.onlineAtScan,
                         submittedAt = record.submittedAt,

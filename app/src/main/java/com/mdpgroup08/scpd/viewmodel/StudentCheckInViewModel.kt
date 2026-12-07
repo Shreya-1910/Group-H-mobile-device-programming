@@ -23,6 +23,7 @@ import com.mdpgroup08.scpd.data.repository.SaveCheckInResult
 import com.mdpgroup08.scpd.data.local.CheckInSyncScheduler
 import com.mdpgroup08.scpd.data.local.CheckInRecord
 import com.mdpgroup08.scpd.data.local.CheckInStatus
+import com.mdpgroup08.scpd.data.local.CheckInMethod
 import com.mdpgroup08.scpd.data.repository.DeviceKey
 import com.mdpgroup08.scpd.data.repository.EventRepository
 import com.mdpgroup08.scpd.data.validation.CheckInCodeLockoutManager
@@ -380,6 +381,14 @@ class StudentCheckInViewModel(
                 keyId = keyId
             )
             val deadline = CheckInWindow.syncDeadline(event.endTime)
+            // R3-S3: after a wrong or expired code the student tries again. The phone keeps one record
+            // per event, so the old rejected one is removed first (never a Verified or final rejection).
+            val current = _uiState.value.checkIn
+            if (current != null && current.eventId == event.id && current.status == AttendanceStatus.REJECTED &&
+                !com.mdpgroup08.scpd.data.attendance.ReviewRules.isFinalRejection(current.status.name, current.nextStep)
+            ) {
+                checkInRepository.clearRejected(event.id, uid)
+            }
             val saved = checkInRepository.saveCheckInOffline(
                 signed, syncDeadlineAt = deadline, eventTitle = event.title,
                 accountId = uid, sessionExpiredOver30Days = sessionExpiredOver30Days
@@ -486,7 +495,7 @@ class StudentCheckInViewModel(
         deviceId = deviceId,
         method = AttendanceMethod.valueOf(method.name),
         sixDigits = sixDigits,
-        qrCounter = codeCounter,
+        qrCounter = if (method == CheckInMethod.QR) codeCounter else null,
         qrSignature = qrSignature,
         online = onlineAtScan,
         submittedAt = submittedAt,

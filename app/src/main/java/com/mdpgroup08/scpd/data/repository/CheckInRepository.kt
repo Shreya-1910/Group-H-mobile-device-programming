@@ -72,6 +72,10 @@ class CheckInRepository(
         dao.updateStatus(Attendance.idFor(eventId, accountId), status, reason)
     }
 
+    /** Removes this event's local record only if it was rejected, so the student can try again. */
+    suspend fun clearRejected(eventId: String, accountId: String) =
+        dao.deleteIfRejected(Attendance.idFor(eventId, accountId))
+
     suspend fun markUploaded(eventId: String, accountId: String) {
         dao.markUploaded(Attendance.idFor(eventId, accountId), System.currentTimeMillis())
     }
