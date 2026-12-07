@@ -212,7 +212,9 @@ service cloud.firestore {
               && bookedBefore(uid())
               && !bookedAfter(uid())
               && wlBefore().size() > 0
-              && wlAfter() == wlBefore()[1:wlBefore().size()]
+              // removeAll instead of a [1:size] slice: same result (the queue never holds an ID twice),
+              // and it doesn't depend on how the rules engine handles a slice that ends at the list's end
+              && wlAfter() == wlBefore().removeAll([wlBefore()[0]])
               && bookedAfter(wlBefore()[0]);
           }
 
@@ -298,7 +300,7 @@ service cloud.firestore {
               && bookingId == d.eventId + '_' + wl[0]
               && d.status == 'CONFIRMED'
               && d.fromWaitlist == true
-              && getAfter(eventPath(d.eventId)).data.get('waitlist', []) == wl[1:wl.size()]
+              && getAfter(eventPath(d.eventId)).data.get('waitlist', []) == wl.removeAll([wl[0]])
               && getAfter(bookingPath(d.eventId, uid())).data.status == 'CANCELLED';
           }
 
