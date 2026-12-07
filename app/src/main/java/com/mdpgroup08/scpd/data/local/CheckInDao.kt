@@ -81,6 +81,10 @@ interface CheckInDao {
     @Query("SELECT COUNT(*) FROM check_in_records WHERE accountId = :accountId AND uploadedAt IS NULL AND status = 'COULDNT_SYNC'")
     fun observeCouldntSyncCount(accountId: String): Flow<Int>
 
+    // Retry after a wrong or expired code: only a rejected record is removed, never a pending or verified one
+    @Query("DELETE FROM check_in_records WHERE id = :id AND status = 'REJECTED'")
+    suspend fun deleteIfRejected(id: String)
+
     // Safe sign out: delete all successfully synced records
     @Query("DELETE FROM check_in_records WHERE uploadedAt IS NOT NULL")
     suspend fun clearSyncedRecords()

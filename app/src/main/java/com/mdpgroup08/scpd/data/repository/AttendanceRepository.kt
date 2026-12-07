@@ -483,7 +483,13 @@ class FirebaseAttendanceRepository(
         val doc = checkIns.document(Attendance.idFor(checkIn.eventId, checkIn.studentId))
 
         db.runTransaction { transaction ->
-            if (!transaction.get(doc).exists()) {
+            val existing = transaction.get(doc)
+            // R3-S3: a retry after a wrong or expired code replaces the rejected record.
+            // A Verified one, a Pending one or a final rejection (appeal instead) is never replaced.
+            val retryable = existing.exists() &&
+                existing.getString("status") == AttendanceStatus.REJECTED.name &&
+                !ReviewRules.isFinalRejection(existing.getString("status"), existing.getString("nextStep"))
+            if (!existing.exists() || retryable) {
                 transaction.set(doc, checkInFields(checkIn))
             }
             null
