@@ -18,7 +18,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Builds and shows the 3-hour reminder and the result of "Can't make it" (R4-S21). */
+/** Builds and shows the 3-hour reminder, the result of "Can't make it" (R4-S21) and "You got a place" (R2-S5). */
 object ReminderNotifier {
     private const val CHANNEL_ID = "event_reminders"
 
@@ -62,6 +62,19 @@ object ReminderNotifier {
             CantMakeItResult.Failed -> "Couldn't cancel" to "Open the app and try again."
         }
         notify(context, eventId, base(context, eventId, title, text))
+    }
+
+    /** R2-S5 AC2: a place came up and the student was booked from the waitlist. False if it couldn't be shown. */
+    @SuppressLint("MissingPermission") // checked in canNotify()
+    fun showWaitlistPlace(context: Context, event: Event): Boolean {
+        if (!canNotify(context)) return false
+        val time = SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(event.startTime))
+        val text = "A place came up and you're now booked for \"${event.title}\" on $time. " +
+                "Can't go? Cancel in the app so the next student gets it."
+        // Its own notification ID, so the 3-hour reminder for the same event doesn't replace it
+        NotificationManagerCompat.from(context)
+            .notify("place_${event.id}".hashCode(), base(context, event.id, "You got a place!", text).build())
+        return true
     }
 
     private fun base(context: Context, eventId: String, title: String, text: String) =

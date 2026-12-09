@@ -1,4 +1,3 @@
-
 package com.mdpgroup08.scpd.viewmodel
 
 import androidx.lifecycle.ViewModelProvider
@@ -123,7 +122,9 @@ object AppViewModelProvider {
             StudentRemindersViewModel(
                 c.bookingRepository,
                 c.eventRepository,
-                c.reminderScheduler
+                c.reminderScheduler,
+                placeChecker = c.waitlistPlaceChecker,
+                startBackgroundChecks = { c.startWaitlistPlaceChecks() }
             )
         }
 
