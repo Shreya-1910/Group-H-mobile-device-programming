@@ -45,41 +45,14 @@ M1- Member 1
 
 Table of Contents
 
-# **1.0 Introduction and delivered scope (\~ 300 words)**
+# **1.0 Introduction and Delivered Scope (\~ 300 words)**
 
-\[What the app does; table of user stories delivered, partly delivered and cut (with reasons); who built what\]
+\[What the app does; brief intro and delivered scope\]
 
-| Story | Member | Title | Priority | Status | Notes |
-| :---- | :---- | :---- | :---- | :---- | :---- |
-| R1-S1 | Sanjanaah | Create an event draft | Must | Delivered  | Strict validation, title and capacity limits |
-| R1-S2 | Sanjanaah | Submit for approval | Must | Delivered  | Confirmation dialog; offline save blocked |
-| R1-S3 | Sanjanaah | Track approval status | Must | Delivered  | Status labels on club My events  |
-| R1-S4 | Sanjanaah | Approve an event | Must | Delivered  | Admin queue; audit entry written in the same transaction |
-| R1-S5 | Sanjanaah  | Reject an event  | Must | Delivered  | Reason required  |
-| R1-S6 | Sanjanaah | Editing locked after submission | Must | Delivered  | Only drafts are editable  |
-| R1-S7 | Sanjanaah | Bypassing approval  | Must | Delivered | Enforced by security rules |
-| R1-S8 | Sanjanaah | Pending event never reviewed | Must | Delivered | Expires at the start time  |
-| R1-S9 | Sanjanaah | Cancel an approved event  | Nice  | Delivered | Reason required, shown to students |
-| R1-S10 | Sanjanaah | Drafts kept offline  | Nice | Skipped | Saving needs a connection; the form is kept on screen and the user is told.  |
-| R1-S11 | Sanjanaah | Reuse a rejected event  | Nice  | Delivered  | Also for cancelled and expired events  |
-| R2-S1 | Sanjanaah | Browse events  | Must | Delivered |  |
-| R2-S2 | Sanjanaah | Search and filter | Must | Delivered | Keyword, category, club date, points, availability |
-| R2-S3 | Sanjanaah | View event details  | Must | Delivered |  |
-| R2-S4 | Sanjanaah | Book a place  | Must | Delivered | Transaction; closes 2h before start |
-| R2-S5 | Sanjanaah | Event full (waitlist) | Must | Delivered, with a gap | Automatic booking works; the promoted student sees it in My events  |
-| R2-S6 | Sanjanaah | Last place taken simultaneously  | Must | Delivered | Transaction; “Just filled up” message  |
-| R2-S7 | Sanjanaah | Booking clash | Must | Delivered, with a gap | Keep or swap works, overlap is checked in the app only  |
-| R2-S8 | Sanjanaah | Cancel a booking  | Must | Delivered | Place goes to the first on the waitlist  |
-| R2-S9 | Sanjanaah | Browsing offline  | Must | Delivered | Firestore offline cache with banner  |
-| R2-S10 | Sanjanaah | Invalid booking via modified app | Must | Delivered | Capacity, cut-off and waitlist order enforced by rules  |
-| R2-S11 | Sanjanaah | Recommendations  | Nice | Delivered | “For you” row |
-| R2-S12 | Sanjanaah | Repeated no-shows  | Nice | Skipped | Depends on attendance data from R3/R4 and an agreed penalty policy |
-| R2-S13 | Sanjanaah | View booking numbers  | Nice | Delivered | “Booked X of Y” and waitlist count  |
-| R4-S10 | Sanjanaah | View bookings offline  | Nice | Delivered | Student My events from the offline cache, soonest first |
-| R4-S21 | Sanjanaah | “Can’t make it” only when online and before the cut-off | Must | Delivered | Own feature (smart reminders) |
-| R4-S22 | Sanjanaah | Back-to-back events  | Must | Delivered | Back-to-back events don’t clash. Check-in per event relies on Member 2’s QR codes |
+The full table of all user stories, with justification for skipped user stories, is in [user-stories.md](user-stories.md).
 
-# **2.0 Architecture (\~ 450 words)**
+
+# **2.0 Technical Design and Implementation (\~ 450 words)**
 
 The app follows the Model–View–ViewModel (MVVM) pattern recommended in Android's architecture guide, with a repository layer between the ViewModels and Firebase (Figure 1).
 
@@ -101,7 +74,7 @@ The app follows the Model–View–ViewModel (MVVM) pattern recommended in Andro
 
 \[Cite: Android Developers, "Guide to app architecture", in References.\]
 
-# **3.0 Key features and design decisions (\~600 words) (each member 150 words)**  
+# **3.0 Key Features and Design Decisions (\~600 words) (each member 150 words)**  
 \[R1 validation, drafts, copy; R2 transactions for book/swap/waitlist; R3 QR security; R4–R5 offline cache and points; Reminders with WorkManager. Explain why, and alternatives considered (no Cloud Functions on Spark plan, so transactions plus security rules)\]
 
 **R1 – Event approval.** All form rules sit in `EventValidation`, so the same checks run on every save and are unit-tested. Dates are parsed strictly, so 31/02 is rejected rather than silently becoming 28/02, and capacity and points have upper limits. Events move Draft → Pending → Approved or Rejected; a rejected, cancelled or expired event can be copied into a new draft, keeping the original for the audit trail.
@@ -110,10 +83,10 @@ The app follows the Model–View–ViewModel (MVVM) pattern recommended in Andro
 
 **Own feature – Smart reminders.** WorkManager posts a reminder 3 hours before a booked event, with a "Can't make it" button that cancels the booking so the place goes to the waitlist.
 
-# **4.0 Data model and security (\~ 350 words)**   
+# **4.0 Data Model and Security (\~ 350 words)**   
 \[Firestore collections; security rules (role checks, existsAfter for the audit doc); privacy (next waitlisted student's booking not read)\]
 
-# **5.0 Challenges and how we solved them (\~ 450 words)**   
+# **5.0 Analysis of Challenges and Solutions (\~ 450 words)**   
 \[Merge conflicts and duplicated work; transaction rule (all reads before writes); midnight test bug; Spark plan limits\]
 
 **Parallel work and merge conflicts.** Four people worked on one codebase, and early merges conflicted in shared files such as `EventRepository`, its fake and the navigation graph. Twice, two members built the same feature independently, for example two admin approval queues. We moved to one branch per task, a pull request reviewed by another member before merging into `main`, and a rule of pulling `main` before starting new work. Duplicates were resolved by keeping one implementation and deleting the other, so the final app has a single approval queue.
@@ -128,12 +101,12 @@ The app follows the Model–View–ViewModel (MVVM) pattern recommended in Andro
 
 \[Check with Member 4: the repo has a `functions` folder and points correction calls a Cloud Function. If the project was moved to the paid Blaze plan, change "no Cloud Functions" to explain which parts use them and why bookings still use transactions.\]
 
-# **6.0 Testing and validation (\~ 550 words) (ALL)**  
-\[Unit test count 199+) and edge cases (31/02, capacity limits, cutoff, clashes); UI tests; manual robustness summary; rules tests; 1–2 screenshots as figures\]
+# **6.0 Testing and Validation (\~ 550 words) (ALL)**  
+\[Unit test count 210+) and edge cases (31/02, capacity limits, cutoff, clashes); UI tests; manual robustness summary; rules tests; 1–2 screenshots as figures\]
 
-**Member 1 (R1, R2, reminders).** About 136 of the project's unit tests cover these areas, including edge cases: impossible dates (31/02, 29/02 in a non-leap year, 25:00), capacity and title limits, back-to-back events that must not count as a clash, the last place being taken by someone else mid-booking, an event filling up during a swap (the old booking must be kept), and "Can't make it" tapped twice (cancels only once). The tests use in-memory fakes and an injected clock, so time-based rules such as the 2-hour cut-off are tested without waiting.
+**Member 1 (R1, R2, reminders).** About 145 of the project's unit tests cover these areas, including edge cases: impossible dates (31/02, 29/02 in a non-leap year, 25:00), capacity and title limits, back-to-back events that must not count as a clash, the last place being taken by someone else mid-booking, an event filling up during a swap (the old booking must be kept), and "Can't make it" tapped twice (cancels only once). The tests use in-memory fakes and an injected clock, so time-based rules such as the 2-hour cut-off are tested without waiting. 210 unit tests in total passed. 
 
-Manual robustness testing used 14 checks on a Pixel 2 emulator (Android 12), covering invalid input, no network, rotation, double taps and the booking rules (Table X; full table in `docs/testing.md`). 14 of 14 passed after fixes. \[MIGHT ADD MORE\]. Testing found two real defects, both in the security rules (Section 5), which unit tests with fakes could not have caught. Figure X shows the form kept after a failed offline save.
+Manual robustness testing used [X] checks on a Pixel 2 emulator (Android 17), covering invalid input, no network, rotation, double taps and the booking rules (Table X; full table in `docs/testing.md`). X of X passed after fixes. \[MIGHT ADD MORE\]. Testing found two real defects, both in the security rules (Section 5), which unit tests with fakes could not have caught. Figure X shows the form kept after a failed offline save.
 
 # **7.0 Limitations and future work (\~ 250 words)**   
 \[Events can't cross midnight; clash checking client-side only; waitlist IDs visible; no automated rules tests; what we'd do next\]
