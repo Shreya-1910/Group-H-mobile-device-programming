@@ -1,0 +1,24 @@
+# **Evidence Table** 
+
+Tested manually on Pixel 2, Android 17.0 with test accounts for Club, Admin and two Students.
+
+| ID | Check | Account  | Action  | Result | Screenshot |
+| :---- | :---- | :---- | :---- | :---- | :---- |
+| RB-M1-01 | Invalid input | Club | Create event, tap Save draft with every field empty | An error under every required field. **\[PASS\]** | <img src="part2/images/RB-M1-01.png" width="120"> |
+| RB-M1-02 | Invalid input (edge case) | Club  | Date 31/02/2027 and capacity 5000 | “Use the format dd/MM/yyyy” and “Capacity can be at most 2000” **\[PASS\]** | <img src="part2/images/RB-M1-02.png" width="120"> |
+| RB-M1-03 | Rotation | Club | Fill every field correctly, rotate to landscape | All typed text kept **\[PASS\]** | <img src="part2/images/RB-M1-03.png" width="120"> |
+| RB-M1-04 | No network | Club | Airplane mode on, Save draft; then off, tap Retry | “You’re offline…Your form is kept.” then “Draft saved” **\[PASS\]** | <img src="part2/images/RB-M1-04.png" width="120"> |
+| RB-M1-05 | Double tap | Club | Fill a new form, tap Save draft twice quickly | Only one new draft in My events **\[PASS\]** | <img src="part2/images/RB-M1-05.png" width="120"> |
+| RB-M1-06 | Invalid input  | Admin  | Reject event with the reason empty | “Reason is required”, nothing rejected **\[PASS\]** | <img src="part2/images/RB-M1-06.png" width="120"> |
+| RB-M1-07 | No network | Club  | Airplane mode on, cancel an approved event with a reason | “You’re offline. Connect to the internet to cancel the event.” Event stays approved. **\[PASS\]** | <img src="part2/images/RB-M1-07.png" width="120"> |
+| RB-M1-08 | No network | Student 1 | Airplane mode on, open Marketplace | “Offlline: showing saved data. Booking needs a connection.” Events still listed **\[PASS\]** | <img src="part2/images/RB-M1-08.png" width="120"> |
+| RB-M1-09 | No network | Student 1 | Airplane mode on, open an event and try to book  | “Booking needs a connection.” Nothing booked. **\[PASS\]** | <img src="part2/images/RB-M1-09.png" width="120"> |
+| RB-M1-10 | Double tap | Student 1 | Online, tap Book a place on Event twice quickly  | “You’re booked”, Places 1 of 1, one booking only **\[PASS\]** | <img src="part2/images/RB-M1-10.png" width="120"> |
+| RB-M1-11 | Clash | Student 1 | Open Event, Book then Swap in the "Keep or swap?" dialog; then swap back to a different event | Dialog names: “Swapped: you’re now booked \[diff event\]” **\[PASS\]** | <img src="part2/images/RB-M1-11.png" width="120"> |
+| RB-M1-12 | Waitlist and auto-booking | Student 2, then 1, then 2 | Student 2 join the E1 waitlist; Student 1 cancels E1; Student 2 opens My events  | “On the waitlist \#1”, then E1 booked for Student 2 from the waitlist **\[PASS\]** | <img src="part2/images/RB-M1-12.png" width="120"> |
+| RB-M1-13 | Booking rule  | Student 1 | Open event to see booking rule  | “Booking closed”: booking closes 2 hours before the start **\[PASS\]** | <img src="part2/images/RB-M1-13.png" width="120"> |
+| RB-M1-14 | No network | Club, Admin, Student 1  | Create an event, approve it at once, book it as Student 1 and wait on the student home; when the reminder appears, turn Airplane mode on and tap “Can’t make it” | Reminder with a Can’t make it button; then “You are offline. Connect to the internet to cancel.” Booking kept. **\[PASS\]** | <img src="part2/images/RB-M1-14.png" width="120"> |
+| RB-M1-15 | Waitlist notification | Student 1, then 2 | Book an event as Student 1, Student 2 joins waitlist, cancel as Student 1 and log back in as Student 2, a notification appears | Student 2 auto-booked after Student 1 cancels, notification shown on login. **\[PASS\]** | <img src="part2/images/RB-M1-15.png" width="120"> |
+
+
+
