@@ -1,5 +1,3 @@
-
-
 package com.mdpgroup08.scpd
 
 import android.content.Context
@@ -28,7 +26,11 @@ import com.mdpgroup08.scpd.data.repository.CheckInClaimRepository
 import com.mdpgroup08.scpd.data.repository.AppealRepository
 import com.mdpgroup08.scpd.data.repository.FirebaseAppealRepository
 import com.google.firebase.functions.FirebaseFunctions
+import com.mdpgroup08.scpd.reminders.NotificationPlaceAnnouncer
 import com.mdpgroup08.scpd.reminders.ReminderScheduler
+import com.mdpgroup08.scpd.reminders.SharedPrefsToldStore
+import com.mdpgroup08.scpd.reminders.WaitlistPlaceChecker
+import com.mdpgroup08.scpd.reminders.WaitlistPlaceWorker
 import com.mdpgroup08.scpd.reminders.WorkManagerReminderScheduler
 
 /**
@@ -116,5 +118,14 @@ class AppContainer(context: Context) {
     val reminderScheduler: ReminderScheduler by lazy {
         WorkManagerReminderScheduler(context)
     }
-}
 
+    // R2-S5 AC2: "You got a place" when a student is booked from the waitlist
+    val waitlistPlaceChecker: WaitlistPlaceChecker by lazy {
+        WaitlistPlaceChecker(SharedPrefsToldStore(context), NotificationPlaceAnnouncer(context))
+    }
+
+    /** Starts the 15-minute background check for places from the waitlist. Safe to call more than once. */
+    fun startWaitlistPlaceChecks() = WaitlistPlaceWorker.start(appContext)
+
+    private val appContext: Context = context.applicationContext
+}
