@@ -31,8 +31,37 @@ A table to show what has been delivered and what has been Skipped with justifica
 | R4-S10 | Sanjanaah | View bookings offline  | Nice | Delivered | Student My events from the offline cache, soonest first |
 | R4-S21 | Sanjanaah | “Can’t make it” only when online and before the cut-off | Must | Delivered | Own feature (smart reminders) |
 | R4-S22 | Sanjanaah | Back-to-back events  | Must | Delivered | Back-to-back events don’t clash. Check-in per event relies on Member 2’s QR codes |
+| R4-S12 | Shuming | Biometric confirmation | Nice | Skipped | See justification below |
+| R4-S13 | Shuming | Move to a new phone | Nice | Skipped | See justification below |
+| R4-S20 | Shuming | Flag suspicious accounts | Nice | Delivered | Flagged after 3 or more rejected check-ins; an admin decides, the student is not blocked automatically |
+| R6-S1 | Shuming | Student login | Must | Delivered | Firebase Auth; same message for wrong password and unknown email; lockout after 5 attempts |
+| R6-S2 | Shuming | Club organiser login | Must | Delivered | Routed to club screens; account must be linked to a club |
+| R6-S3 | Shuming | Password reset | Nice | Delivered | Reset email; same message for registered and unregistered emails |
+| R6-S4 | Shuming | Student screens only | Must | Delivered | Role-based navigation; no club or admin screens for students |
+| R6-S5 | Shuming | Club screens | Must | Delivered | Role-based navigation for club accounts |
+| R6-S6 | Shuming | Student data privacy | Must | Delivered | Enforced by security rules; tested in the Rules Playground |
+| R6-S7 | Shuming | Students cannot use club functions | Must | Delivered | Enforced by security rules, including the event secret |
+| R6-S8 | Shuming | Organiser limited to own club | Must | Delivered | Enforced by security rules |
+| R6-S9 | Shuming | Approvals and role changes only in the admin backend | Must | Delivered | Role changes and approvals are denied from the app |
+| R6-S10 | Shuming | Registration always creates student accounts | Must | Delivered | Role field in the request is ignored |
+| R6-S11 | Shuming | Disable an account | Must | Delivered | Disabled users are signed out and cannot log in; action audit-logged |
+| R6-S12 | Shuming | Safe sign out | Must | Delivered | Local data cleared on logout; kept if check-ins are waiting to sync |
+| R6-S13 | Shuming | One phone per account | Must | Delivered | A phone can be registered to one account only |
+| R6-S14 | Shuming | App lock | Nice | Delivered | Fingerprint or PIN after 5 minutes away |
+| R6-S15 | Shuming | Replace a club's organiser | Nice | Delivered | Old organiser loses access; change audit-logged |
+| R6-S16 | Shuming | Create a student account with university email | Must | Delivered | Email verification and privacy consent |
+| R6-S17 | Shuming | Study details to check the student is still enrolled | Must | Delivered | Expected end year calculated from start year and degree length |
+| R6-S18 | Shuming | Flag and deactivate accounts of graduated students | Must | Delivered | Daily check; points and attendance history kept |
+| R6-S19 | Shuming | Admin handling of flagged accounts | Must | Delivered | Flagged list with reason and due date |
+| R6-S20 | Shuming | Audit log for access changes | Must | Delivered | Append-only; entry written together with the action |
+| R6-S21 | Shuming | Admin backend | Must | Delivered | Backend operations with admin role check, reason required and audit entry |
+| R6-S22 | Shuming | First-time device registration | Must | Delivered | Signing key in Android Keystore; only the public key is sent to the server |
 
-## Skipped User Stories: 
+## Skipped User Stories:
+- **R4-S12 (Nice-to-have)**
+Justification: Offline check-ins are already signed with a key in the Android Keystore of the registered phone (R6-S22), and each account can use only one registered phone (R6-S13). Biometric confirmation would add one more check against someone using an unlocked phone, but it only reduces a weakness we already list in the security analysis. We spent the time on the Must stories that protect the whole system (rules, audit log, device registration).
+- **R4-S13 (Nice-to-have)**
+Justification: Moving to a new phone needs a safe way to retire the old key, handle unsynced check-ins on the old phone and limit repeated changes. One phone per account (R6-S13) is enforced, so a student who changes phone can still view bookings and points, and the s-CPD office can handle the change. We judged the full self-service flow too costly for a Nice-to-have story.
 - **R1-S10 (Nice-to-have)**
 Justification: We chose not to save drafts offline. A queued Firestore write could later be rejected by the security rules, and the draft would be lost without the club knowing. Doing it properly needs local storage and sync, which was too costly for a Nice-to-have story. Instead, the form keeps everything typed, the club is told that saving needs a connection, and Retry saves it once back online (R1-M1-04).
 - **R2-S12 (Nice-to-have)**
