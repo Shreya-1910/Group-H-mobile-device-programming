@@ -44,11 +44,30 @@ M1- Member 1
 
 Table of Contents
 
-# **1.0 Introduction and Delivered Scope (\~ 300 words)**
 
-\[What the app does; brief intro and delivered scope\]
 
-The full table of all user stories, with justification for skipped user stories, is in [user-stories.md](user-stories.md).
+## 1. Introduction and Project Scope
+
+### Introduction
+
+s-CPD is an Android-based Student Co-Curricular Participation and Development application designed to support the management of university activities. It provides a centralised platform connecting students, club organisers and administrators, simplifying event management, participation tracking and points allocation. The application aims to improve the organisation and accessibility of activities and events by replacing fragmented manual processes with an integrated digital system. Students can discover and book events, manage their participation and monitor their accumulated points. Club organisers can create and manage events, handle bookings and record attendance, while administrators oversee event approvals and maintain system accountability.
+
+### Delivered Scope
+
+The delivered application includes the following main functional areas:
+
+- **Event Management:** Event creation, editing, approval workflows and event status management.
+- **Marketplace and Bookings:** Event discovery, searching, booking, cancellation, swapping and waitlist management.
+- **Attendance Management:** QR-code generation, scanning and attendance verification.
+- **Student Points:** Points allocation, transaction history, reversals, appeals and progress tracking.
+- **Offline Support:** Local data caching and support for selected operations during connectivity interruptions.
+- **Notifications and Reminders:** Event reminders, booking updates and important participation notifications.
+- **User Authentication and Administration:** Role-based access for students, club organisers and administrators, alongside account management and administrative oversight.
+
+The application was developed using Kotlin, Jetpack Compose, Firebase and the Model–View–ViewModel (MVVM) architecture.
+
+The full list of user stories, including their implementation status and justifications for any omitted requirements, is provided in [user-stories.md](user-stories.md).
+
 
 
 # **2.0 Technical Design and Implementation (\~ 450 words)**
