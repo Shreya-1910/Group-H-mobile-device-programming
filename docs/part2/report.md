@@ -10,8 +10,7 @@ Split: Robustness Testing and Report Structure
 
 Things to settle:
 
-- Pick one admin Queue and delete the unused one (Mark)  
-- Member 4 runs the security-rules test table in the Rules Playground and saves screenshots
+- Member 4 runs the security-rules test table in the Rules Playground and saves screenshots（done）
 
 **2\. Manual robustness testing** 
 
