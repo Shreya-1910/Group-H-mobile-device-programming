@@ -790,7 +790,7 @@ fun AuditLogScreen(
     viewModel: AdminViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val logs = state.auditLogs
+    val logs = state.auditLogs.filter { it.action.isNotBlank() }
 
     val dateFormat = remember {
         SimpleDateFormat("HH:mm", Locale.getDefault())

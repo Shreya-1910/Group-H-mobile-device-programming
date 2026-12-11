@@ -99,7 +99,7 @@ fun AdminApprovalScreen(
                             items(queue.items, key = { it.event.id }) { item ->
                                 PendingEventCard(
                                     item = item,
-                                    enabled = !state.isOffline,
+                                    enabled = !state.isOffline && !state.isSaving,
                                     onApprove = { viewModel.openApprove(item.event) },
                                     onReject = { viewModel.openReject(item.event) }
                                 )

@@ -621,6 +621,7 @@ class FirebaseAdminRepository(
 
         fun emitCombined() {
             val combined = (logs1 + logs2)
+                .filter { it.action.isNotBlank() }
                 .distinctBy {
                     if (it.id.isNotBlank()) {
                         it.id

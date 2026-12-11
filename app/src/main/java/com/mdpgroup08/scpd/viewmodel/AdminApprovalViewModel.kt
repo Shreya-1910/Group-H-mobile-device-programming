@@ -115,11 +115,15 @@ class AdminApprovalViewModel(
             )
     }
 
-    fun openApprove(event: Event) =
+    fun openApprove(event: Event) {
+        if (_uiState.value.isSaving) return
         _uiState.update { it.copy(dialog = DecisionDialog.Approve(event, points = event.requestedPoints.toString())) }
+    }
 
-    fun openReject(event: Event) =
+    fun openReject(event: Event) {
+        if (_uiState.value.isSaving) return
         _uiState.update { it.copy(dialog = DecisionDialog.Reject(event)) }
+    }
 
     fun dismissDialog() {
         if (!_uiState.value.isSaving) _uiState.update { it.copy(dialog = null) }
@@ -137,6 +141,7 @@ class AdminApprovalViewModel(
     fun messageShown() = _uiState.update { it.copy(message = null) }
 
     fun confirm() {
+        if (_uiState.value.isSaving) return
         val dialog = _uiState.value.dialog ?: return
         if (_uiState.value.isOffline) { showError(OFFLINE_MESSAGE); return }
         validate(dialog)?.let { showError(it); return }
