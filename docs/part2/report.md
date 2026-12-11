@@ -126,8 +126,19 @@ The app follows the Model–View–ViewModel (MVVM) pattern recommended in Andro
 
 Manual robustness testing used [X] checks on a Pixel 2 emulator (Android 17), covering invalid input, no network, rotation, double taps and the booking rules (Table X; full table in `docs/testing.md`). X of X passed after fixes. \[MIGHT ADD MORE\]. Testing found two real defects, both in the security rules (Section 5), which unit tests with fakes could not have caught. Figure X shows the form kept after a failed offline save.
 
-# **7.0 Limitations and future work (\~ 250 words)**   
-\[Events can't cross midnight; clash checking client-side only; waitlist IDs visible; no automated rules tests; what we'd do next\]
+# **7.0 Limitations and future work **   
+
+Despite implementing the core event management, booking, attendance and points functionalities, several limitations remain.
+
+Firstly, events cannot currently extend across midnight. The system assumes that an event's start and end times fall on the same calendar day, limiting its suitability for overnight activities. Future development could introduce date-time based event scheduling to support multi-day and overnight events.
+
+Secondly, booking clash detection is performed on the client side. Although this provides immediate feedback when students attempt to book overlapping events, it is less reliable against concurrent requests or attempts to bypass application-level validation. Moving clash validation to the backend would provide stronger consistency and prevent conflicting bookings across devices.
+
+Thirdly, waitlist identifiers are visible in parts of the application. Exposing these identifiers provides unnecessary technical information to users and could create confusion. Future improvements should display clearer queue positions and status messages instead.
+
+Finally, the project does not include a comprehensive automated test suite for Firestore security rules. Although manual testing was conducted using Club, Admin and Student accounts, manual checks cannot cover every possible permission scenario. Automated security rules tests using the Firebase Emulator Suite would provide more systematic verification of role-based access and unauthorised operations.
+
+Future work should prioritise backend validation, improved event scheduling, clearer user-facing information and automated testing. Additional testing across different Android devices and network conditions would also improve reliability and confidence in the system.
 
 # **8.0 Conclusion (\~ 100 words)**   
 \[Short summary\] 
