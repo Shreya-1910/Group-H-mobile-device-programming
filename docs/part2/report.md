@@ -126,7 +126,7 @@ The app follows the Model–View–ViewModel (MVVM) pattern recommended in Andro
 
 Manual robustness testing used [X] checks on a Pixel 2 emulator (Android 17), covering invalid input, no network, rotation, double taps and the booking rules (Table X; full table in `docs/testing.md`). X of X passed after fixes. \[MIGHT ADD MORE\]. Testing found two real defects, both in the security rules (Section 5), which unit tests with fakes could not have caught. Figure X shows the form kept after a failed offline save.
 
-# **7.0 Limitations and future work **   
+# **7.0 Limitations and Future Work**
 
 Despite implementing the core event management, booking, attendance and points functionalities, several limitations remain.
 
