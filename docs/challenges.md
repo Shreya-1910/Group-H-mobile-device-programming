@@ -98,29 +98,23 @@ How we handle it: Offline records must match the club's session log, far-away lo
 
 # **R6: Roles and Access**
 
-**Risk 9: A user bypasses their role with a modified app**
-
-**Why it matters:** Hiding screens does not stop a student from sending requests that only a club or admin should make.
-
-**How we handle it:** Roles are enforced on the backend with account roles and security rules. We write tests to prove a student is denied club actions and one club cannot touch another club's events. Admin actions exist only in the backend, through a defined admin tool with a reason for every action and an audit log that cannot be edited.
-
-**Risk 10: Account or phone sharing**
+**Risk 9: Account or phone sharing**
 
 **Why it matters:** A student could lend their login or phone so a friend checks in for them.
 
 **How we handle it:** Each account is tied to one registered phone and one phone to one account, registered the first time the student logs in online. Changing phone needs a re-registration step (limited to once every 7 days), and a factory reset needs the phone to be registered again. The optional fingerprint or PIN check adds protection, but a student who hands over both phone and password cannot be stopped.
 
-**Risk 11: Privacy and lost phones**
-
-**Why it matters:** The app handles emails, location, login tokens and device keys, and the Malaysian Personal Data Protection Act 2010 applies.
-
-**How we handle it:** We collect only what is needed, ask for consent at sign-up, capture location only at check-in and delete it 30 days after the event, and store no face or fingerprint data. A student can ask for their data to be deleted within 30 days, except records the university must keep. Tokens are stored securely, a lost or disabled account is signed out at the next refresh, and local data is removed on logout after warning about unsynced check-ins.
-
-**Risk 12: Former students keep using the system**
+**Risk 10: Former students keep using the system**
 
 **Why it matters:** Checking only that an email looks like a university email does not show the student is still enrolled. A graduated student whose email is deactivated could keep an active account and collect points.
 
 **How we handle it:** Registration accepts only the university domain and requires email verification. The student gives year, degree and start year, and the system works out the expected end date. A daily check warns 30 days before, flags at the end date and deactivates after 30 more days unless the admin approves an extension. The account is also checked at every token refresh. Points and attendance records are kept after deactivation.
+
+**Risk 11: Audit Trail Tampering and Decision Log Forgery**
+
+**Why it matters:** An attacker or rogue user who gains access to an elevated account might attempt to alter or delete historical audit logs, or pre-create a decision audit log (such as forging /auditLog/event_{eventId}_decision) to cover up unauthorized activities.
+
+**How we handle it:** Audit logs in /auditLog and /audit_logs are configured as append-only and immutable. Firestore Security Rules forbid update and delete operations for all users, including administrators (allow update, delete: if false;). Creation of decision audit entries (event_{eventId}_decision) strictly requires an authenticated admin identity matching request.auth.uid. Any attempt to alter existing records or forge decision logs is rejected with a server PERMISSION_DENIED.
 
 # Assumptions
 
