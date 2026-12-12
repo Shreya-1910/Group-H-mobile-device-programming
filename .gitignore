@@ -16,3 +16,29 @@ local.properties
 .idea/deploymentTargetSelector.xml
 hs_err_pid*.log
 replay_pid*.log
+# Local emulator and testing files
+.r5-avd-home/
+node_modules/
+firebase-debug*.log
+firestore-debug*.log
+ui-debug*.log
+.firebase/
+
+# Local AI development tools
+.agents/
+.codex/
+.claude/
+.cursor/
+.gemini/
+skills-lock.json
+
+# Local emulator files and logs
+.r5-avd-home/
+*.log
+.firebase/
+node_modules/
+
+# Local backups
+firestore.rules.backup
+
+apphosting.emulator.yaml

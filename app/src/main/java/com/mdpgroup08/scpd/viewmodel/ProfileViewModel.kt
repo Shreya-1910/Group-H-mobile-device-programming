@@ -75,11 +75,7 @@ class ProfileViewModel(
                 launch {
                     pointsRepository.observeMyEntries(userId).collect { snapshot ->
                         val entries = snapshot.entries
-                        val calculatedTotalPoints = entries.sumOf {
-                            if (it.status == "REVERSED") -abs(it.points)
-                            else if (it.status == "CREDITED") it.points
-                            else 0
-                        }
+                        val calculatedTotalPoints = snapshot.totalPoints
                         val latestCredited = entries.firstOrNull { it.status == "CREDITED" }
                         val dateFormat = SimpleDateFormat("d MMM", Locale.getDefault())
                         val pointsNotification = if (latestCredited != null) {

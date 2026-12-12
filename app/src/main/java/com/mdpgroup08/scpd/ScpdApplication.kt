@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.mdpgroup08.scpd.reminders.ReminderNotifier
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
 
 class ScpdApplication : Application() {
 
@@ -14,6 +17,15 @@ class ScpdApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        // When the explicit Gradle property is enabled, every Firebase client is
+        // pointed at local emulators before repositories are created. This keeps
+        // emulator builds from accidentally touching the configured live project.
+        if (BuildConfig.USE_FIREBASE_EMULATORS) {
+            FirebaseAuth.getInstance().useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, 9099)
+            FirebaseFirestore.getInstance().useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, BuildConfig.FIRESTORE_EMULATOR_PORT)
+            FirebaseFunctions.getInstance("asia-southeast1").useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, 5001)
+        }
 
         container = AppContainer(this)
 

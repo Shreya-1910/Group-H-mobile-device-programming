@@ -6,10 +6,7 @@
 3. Run on a **Pixel 2 emulator, Android 12 (API 31)**.
 
 **Test accounts** 
-- Student: student1@test.com , student2@test.com
-- Club: club1@test.com
-- Admin: admin@test.com
-- Password for all of the above test accounts: Test1234 
+- Student, Club and Admin test accounts are provisioned for coursework testing. Use credentials shared separately by the coursework team; do not store them in this repository.
 
 ## Table of Contents
 1. [Requirements Analysis (R1–R3)](https://github.com/Shreya-1910/mobile-device-programming#requirements-analysis-r1r3)
@@ -723,3 +720,6 @@ This page allows students to view their personal information, student ID, email 
 - **Information Architecture:** account details and notification preferences are neatly organized into clear, clickable rows.
 - **Contextual Reminders:** notification cards clearly communicate event timing and point rewards with relative timestamps ("10 minutes ago").    
 - **Notification Visibility:** unread notification counter badge ("2 new") immediately alerts the user to recent updates.
+# R5 verification status
+
+R5 Android emulator evidence, the current test report, known Spark constraints and the story-by-story screenshot index are in [test-evidence/R5](test-evidence/R5/TEST_REPORT.md). Genuine captures are in [test-evidence/R5/screenshots](test-evidence/R5/screenshots). The latest debug build and JVM unit-test task passed. Attendance credit, suspicious-attendance review, invalidation, reversal, Admin history, appeal submission/decision, cached offline points, in-app notifications, event cancellation, and approved-event point correction with Admin audit and Student-side shared-data read were demonstrated against local emulators. Offline queued-write synchronization, reminder timing and second-device synchronization remain unverified. Firebase Spark quotas apply; there is no trusted server sender for remote push or server-scheduled reminders. No production Rules were published.

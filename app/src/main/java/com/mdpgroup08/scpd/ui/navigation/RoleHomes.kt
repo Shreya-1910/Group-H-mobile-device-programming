@@ -2,6 +2,7 @@ package com.mdpgroup08.scpd.ui.navigation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -34,6 +35,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,10 +82,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
-import com.google.firebase.functions.FirebaseFunctions
-import com.google.firebase.messaging.FirebaseMessaging
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,12 +91,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
 import com.mdpgroup08.scpd.viewmodel.StudentRemindersViewModel
 import com.mdpgroup08.scpd.viewmodel.NotificationsViewModel
+import com.mdpgroup08.scpd.ScpdApplication
 import com.mdpgroup08.scpd.viewmodel.AppealViewModel
 import com.mdpgroup08.scpd.viewmodel.PointsViewModel
 import com.mdpgroup08.scpd.ui.student.StudentEventsScreen
 import com.mdpgroup08.scpd.ui.student.NotificationsScreen
-import com.mdpgroup08.scpd.ScpdApplication
 import com.mdpgroup08.scpd.data.local.CheckInSyncScheduler
+import com.mdpgroup08.scpd.reminders.ReminderNotifier
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -156,14 +156,6 @@ fun StudentHome(onLogOut: () -> Unit) {
     var syncStarting by remember { mutableStateOf(false) }
     var syncError by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-            FirebaseFunctions.getInstance("asia-southeast1")
-                .getHttpsCallable("registerNotificationToken")
-                .call(mapOf("token" to token))
-        }
-    }
 
     LaunchedEffect(Unit) {
         val uid = container.authRepository.currentUserId()
@@ -290,6 +282,22 @@ fun StudentHome(onLogOut: () -> Unit) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             ConnectivityBanner()
+            if (!ReminderNotifier.canNotify(context)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "System notifications are off. Important updates remain in Notifications.",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    }) { Text("Settings") }
+                }
+            }
             NavHost(
                 tabNav,
                 startDestination = studentTabs.first().route,
@@ -400,6 +408,8 @@ private fun ConnectivityBanner() {
 @Composable
 fun ClubHome(onLogOut: () -> Unit) {
     val tabNav = rememberNavController()
+    val app = LocalContext.current.applicationContext as? ScpdApplication
+    LaunchedEffect(Unit) { app?.container?.startPointsProcessingChecks() }
 
     val notificationsViewModel: NotificationsViewModel =
         viewModel(factory = AppViewModelProvider.Factory)

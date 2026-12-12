@@ -2,6 +2,7 @@
 package com.mdpgroup08.scpd.data.repository
 
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
 import com.mdpgroup08.scpd.data.model.AccountStatus
 import com.mdpgroup08.scpd.data.model.Appeal
 import com.mdpgroup08.scpd.data.model.AuditEntry
@@ -178,7 +179,15 @@ class FirebaseAdminRepository(
 
     private suspend fun writeAuditEntry(entry: AuditEntry) {
         val docRef = firestore.collection("audit_logs").document()
-        docRef.set(entry.copy(id = docRef.id)).await()
+        docRef.set(mapOf(
+            "actorId" to entry.actorId,
+            "action" to entry.action,
+            "targetId" to entry.targetId,
+            "reason" to entry.reason,
+            "verified2Fa" to entry.verified2Fa,
+            "timestamp" to entry.timestamp,
+            "serverCreatedAt" to FieldValue.serverTimestamp()
+        )).await()
     }
 
     override suspend fun runDailyGraduationCheck(): List<User> {
@@ -558,9 +567,31 @@ class FirebaseAdminRepository(
                     points = entry.points,
                     type = entry.status,
                     reason = entry.reason,
-                    timestamp = entry.createdAt
+                    timestamp = entry.serverCreatedAt?.toDate()?.time ?: entry.createdAt,
+                    reversesEntryId = entry.reversesEntryId,
+                    relatedEntryId = entry.relatedEntryId,
+                    actorId = entry.actorId
                 )
             )
+        }
+
+        val corrections = firestore.collection("pointsCorrections")
+            .whereEqualTo("eventId", searchValue)
+            .get().await()
+        corrections.documents.forEach { doc ->
+            history.add(PointsHistoryItem(
+                id = doc.id,
+                studentId = "",
+                eventId = searchValue,
+                eventTitle = doc.getString("eventTitle").orEmpty().ifBlank { searchValue },
+                points = doc.getLong("newPoints")?.toInt() ?: 0,
+                type = "POINTS_CORRECTED",
+                reason = "${doc.getLong("previousPoints") ?: "?"} → ${doc.getLong("newPoints") ?: "?"}: ${doc.getString("reason").orEmpty()}",
+                timestamp = doc.getTimestamp("serverCreatedAt")?.toDate()?.time
+                    ?: doc.getLong("createdAt") ?: 0L,
+                relatedEntryId = doc.id,
+                actorId = doc.getString("actorId")
+            ))
         }
 
         val studentAppeals = firestore.collection("appeals")

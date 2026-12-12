@@ -40,7 +40,6 @@ import java.text.DateFormat
 import java.util.Date
 
 private const val SEVEN_DAYS_MS = 7L * 24 * 60 * 60 * 1000
-private const val POINTS_TARGET = 200
 
 @Composable
 fun PointsScreen(
@@ -204,13 +203,10 @@ fun PointsScreen(
 
                     // S10: Progress towards the points target and category breakdown.
                     item {
-                        val progress = (
-                                state.total.toFloat() / POINTS_TARGET
-                                ).coerceIn(0f, 1f)
-
-                        val percentage = (progress * 100).toInt()
-                        val remaining = (POINTS_TARGET - state.total)
-                            .coerceAtLeast(0)
+                        val target = state.pointsTarget
+                        val progress = target?.let { (state.total.toFloat() / it).coerceIn(0f, 1f) }
+                        val percentage = progress?.let { (it * 100).toInt() }
+                        val remaining = target?.let { (it - state.total).coerceAtLeast(0) }
 
                         Card(
                             Modifier.fillMaxWidth()
@@ -225,44 +221,21 @@ fun PointsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
 
-                                Text(
-                                    "Progress towards $POINTS_TARGET points",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        "${state.total} / $POINTS_TARGET pts",
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-
-                                    Text(
-                                        "$percentage%",
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                if (target == null || progress == null || remaining == null || percentage == null) {
+                                    Text("No target set", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    Text("Progress towards $target points", style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${state.total} / $target pts", fontWeight = FontWeight.SemiBold)
+                                        Text("$percentage%", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(10.dp))
+                                    Text(if (remaining > 0) "$remaining more points to reach your target."
+                                        else "Congratulations! You have reached your points target.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-
-                                LinearProgressIndicator(
-                                    progress = progress,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(10.dp)
-                                )
-
-                                Text(
-                                    if (remaining > 0) {
-                                        "$remaining more points to reach your target."
-                                    } else {
-                                        "Congratulations! You have reached your points target."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
 
                                 Text(
                                     "Category breakdown",

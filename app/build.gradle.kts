@@ -6,6 +6,9 @@
 }
 
 val useFirebaseEmulators = project.findProperty("useFirebaseEmulators")?.toString()?.toBoolean() ?: false
+val firestoreEmulatorPort = project.findProperty("firebaseFirestoreEmulatorPort")?.toString()?.toIntOrNull() ?: 8080
+val firebaseEmulatorHost = project.findProperty("firebaseEmulatorHost")?.toString() ?: "10.0.2.2"
+require(firestoreEmulatorPort in 1..65535) { "firebaseFirestoreEmulatorPort must be a valid TCP port" }
 
 android {
     namespace = "com.mdpgroup08.scpd"
@@ -22,6 +25,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "USE_FIREBASE_EMULATORS", useFirebaseEmulators.toString())
+        buildConfigField("int", "FIRESTORE_EMULATOR_PORT", firestoreEmulatorPort.toString())
+        buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
+        manifestPlaceholders["usesCleartextTraffic"] = useFirebaseEmulators.toString()
     }
 
     buildTypes {

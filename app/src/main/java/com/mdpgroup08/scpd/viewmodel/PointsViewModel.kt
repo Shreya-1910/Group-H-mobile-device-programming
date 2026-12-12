@@ -1,4 +1,5 @@
 
+
 package com.mdpgroup08.scpd.viewmodel
 
 import androidx.lifecycle.ViewModel
@@ -34,13 +35,11 @@ data class PointsUiState(
     val isLoadingMore: Boolean = false,
     val historyPageError: String? = null,
     val totalPoints: Int = 0,
-    val categoryTotals: Map<String, Int> = emptyMap()
+    val categoryTotals: Map<String, Int> = emptyMap(),
+    val pointsTarget: Int? = null
 ) {
-    val total: Int
-        get() = totalPoints
-
-    val categories: Map<String, Int>
-        get() = categoryTotals
+    val total: Int get() = totalPoints
+    val categories: Map<String, Int> get() = categoryTotals
 }
 
 class PointsViewModel(
@@ -60,12 +59,9 @@ class PointsViewModel(
     init {
         viewModelScope.launch {
             networkMonitor.isOnline.collect { online ->
-                _uiState.value = _uiState.value.copy(
-                    isOnline = online
-                )
+                _uiState.value = _uiState.value.copy(isOnline = online)
             }
         }
-
         loadPoints()
     }
 
@@ -75,10 +71,7 @@ class PointsViewModel(
 
     fun loadMoreHistory() {
         val state = _uiState.value
-
-        if (!state.hasMoreHistory || state.isLoadingMore) {
-            return
-        }
+        if (!state.hasMoreHistory || state.isLoadingMore) return
 
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
@@ -88,9 +81,7 @@ class PointsViewModel(
 
             try {
                 val uid = authRepository.currentUserId()
-                    ?: throw IllegalStateException(
-                        "Sign in to load points history."
-                    )
+                    ?: throw IllegalStateException("Sign in to load points history.")
 
                 val page = pointsRepository.loadNextPage(uid)
 
@@ -101,7 +92,6 @@ class PointsViewModel(
                 }.getOrDefault(emptyMap())
 
                 val current = _uiState.value
-
                 val merged = (current.entries + page.entries)
                     .distinctBy { it.id }
                     .map { entry ->
@@ -119,12 +109,10 @@ class PointsViewModel(
                     isLoadingMore = false,
                     historyPageError = null
                 )
-
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoadingMore = false,
-                    historyPageError =
-                        "Couldn't load more points history. Try again."
+                    historyPageError = "Couldn't load more points history. Try again."
                 )
             }
         }
@@ -140,7 +128,6 @@ class PointsViewModel(
             )
 
             val uid = authRepository.currentUserId()
-
             if (uid == null) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -149,10 +136,11 @@ class PointsViewModel(
                 return@launch
             }
 
-            // Reset the state when the signed-in account changes.
-            // This prevents another account's points from appearing.
+            val pointsTarget = authRepository.currentUser()?.pointsTarget?.takeIf { it > 0 }
+
             _uiState.value = PointsUiState(
-                isOnline = _uiState.value.isOnline
+                isOnline = _uiState.value.isOnline,
+                pointsTarget = pointsTarget
             )
 
             pointsRepository.observeMyEntries(uid)
@@ -160,51 +148,40 @@ class PointsViewModel(
                     snapshot to online
                 }
                 .catch { error ->
-
                     val current = _uiState.value
                     val online = networkMonitor.isOnline.value
 
-                    // A saved timestamp also counts as previously loaded
-                    // data, even when the student's confirmed balance is 0.
                     val hasPreviouslyLoadedData =
                         current.lastUpdated != null ||
                                 current.entries.isNotEmpty() ||
                                 current.totalPoints != 0 ||
                                 current.categoryTotals.isNotEmpty()
 
-                    if (hasPreviouslyLoadedData) {
-                        // Preserve the cached balance and history if the
-                        // Firestore listener fails while offline.
-                        _uiState.value = current.copy(
+                    _uiState.value = if (hasPreviouslyLoadedData) {
+                        current.copy(
                             isLoading = false,
                             isOnline = online,
                             error = null
                         )
                     } else {
-                        // Do not display an unconfirmed zero balance when
-                        // the student has never loaded their points.
-                        _uiState.value = current.copy(
+                        current.copy(
                             isLoading = false,
                             isOnline = online,
                             error = if (!online) {
                                 "Connect to the internet to load your points."
                             } else {
-                                error.message
-                                    ?: "Couldn't load your points. Please try again."
+                                error.message ?: "Couldn't load your points. Please try again."
                             }
                         )
                     }
                 }
                 .collect { (snapshot, online) ->
 
-                    val rows = snapshot.entries
-
-                    // No previously loaded data is available offline.
                     if (
                         !online &&
                         snapshot.isFromCache &&
                         snapshot.lastServerUpdate == null &&
-                        rows.isEmpty()
+                        snapshot.entries.isEmpty()
                     ) {
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
@@ -219,18 +196,14 @@ class PointsViewModel(
                         return@collect
                     }
 
-                    // Use complete-ledger event IDs supplied by the repository.
-                    val processedEventIds =
-                        snapshot.processedEventIds
+                    val refreshedSnapshot = snapshot
+                    val rows = refreshedSnapshot.entries
+                    val processedEventIds = refreshedSnapshot.processedEventIds
 
-                    // Derive pending points from confirmed bookings
-                    // and their attendance records.
                     val pendingRows = runCatching {
                         bookingRepository.getMyBookings()
                             .first()
-                            .filter {
-                                it.status == BookingStatus.CONFIRMED
-                            }
+                            .filter { it.status == BookingStatus.CONFIRMED }
                             .mapNotNull { booking ->
 
                                 val event = eventRepository
@@ -242,19 +215,13 @@ class PointsViewModel(
                                     return@mapNotNull null
                                 }
 
-                                if (
-                                    event.status ==
-                                    EventStatus.CANCELLED
-                                ) {
+                                if (event.status == EventStatus.CANCELLED) {
                                     return@mapNotNull PointsEntry(
                                         studentId = uid,
                                         eventId = event.id,
                                         eventTitle = event.title,
-                                        category = event.category.ifBlank {
-                                            "Other"
-                                        },
-                                        points = event.approvedPoints
-                                            ?: event.requestedPoints,
+                                        category = event.category.ifBlank { "Other" },
+                                        points = event.approvedPoints ?: event.requestedPoints,
                                         status = "PENDING",
                                         reason = "Event cancelled",
                                         createdAt = event.endTime
@@ -266,16 +233,11 @@ class PointsViewModel(
                                     .first()
 
                                 val reason = when (record?.status) {
-
                                     AttendanceStatus.PENDING ->
                                         "Waiting for check-in to sync"
 
                                     AttendanceStatus.NEEDS_REVIEW ->
-                                        when (
-                                            ReviewRules.whoDecides(
-                                                record.reason
-                                            )
-                                        ) {
+                                        when (ReviewRules.whoDecides(record.reason)) {
                                             ReviewRules.Who.CLUB,
                                             ReviewRules.Who.WAITING ->
                                                 "Waiting for club decision"
@@ -285,10 +247,7 @@ class PointsViewModel(
                                         }
 
                                     AttendanceStatus.VERIFIED ->
-                                        if (
-                                            System.currentTimeMillis() <
-                                            event.endTime
-                                        ) {
+                                        if (System.currentTimeMillis() < event.endTime) {
                                             "Waiting for the event to end"
                                         } else {
                                             "Waiting for points processing"
@@ -298,16 +257,13 @@ class PointsViewModel(
                                 } ?: return@mapNotNull null
 
                                 val createdAt = when {
-                                    record?.status ==
-                                            AttendanceStatus.VERIFIED ->
+                                    record?.status == AttendanceStatus.VERIFIED ->
                                         event.endTime
 
                                     record?.serverSubmittedAt != null ->
-                                        record.serverSubmittedAt
-                                            .toDate().time
+                                        record.serverSubmittedAt.toDate().time
 
-                                    record != null &&
-                                            record.submittedAt > 0 ->
+                                    record != null && record.submittedAt > 0 ->
                                         record.submittedAt
 
                                     else -> event.endTime
@@ -319,10 +275,8 @@ class PointsViewModel(
 
                                 val reasonWithWait =
                                     if (
-                                        record?.status ==
-                                        AttendanceStatus.NEEDS_REVIEW ||
-                                        reason ==
-                                        "Waiting for points processing"
+                                        record?.status == AttendanceStatus.NEEDS_REVIEW ||
+                                        reason == "Waiting for points processing"
                                     ) {
                                         "$reason · waiting ${formatWait(elapsed)}"
                                     } else {
@@ -333,11 +287,8 @@ class PointsViewModel(
                                     studentId = uid,
                                     eventId = event.id,
                                     eventTitle = event.title,
-                                    category = event.category.ifBlank {
-                                        "Other"
-                                    },
-                                    points = event.approvedPoints
-                                        ?: event.requestedPoints,
+                                    category = event.category.ifBlank { "Other" },
+                                    points = event.approvedPoints ?: event.requestedPoints,
                                     status = "PENDING",
                                     reason = reasonWithWait,
                                     createdAt = createdAt
@@ -345,8 +296,6 @@ class PointsViewModel(
                             }
                     }.getOrDefault(emptyList())
 
-                    // Refresh event titles without changing ledger dates
-                    // or credited/reversed point values.
                     val currentTitles = runCatching {
                         eventRepository.getEventsByIds(
                             rows.map { it.eventId }
@@ -361,13 +310,10 @@ class PointsViewModel(
                         )
                     }
 
-                    // Preserve previously loaded history pages when
-                    // the live first-page listener receives an update.
                     val combinedRows = (
-                            latestRows +
-                                    _uiState.value.entries.filter { old ->
-                                        latestRows.none { it.id == old.id }
-                                    }
+                            latestRows + _uiState.value.entries.filter { old ->
+                                latestRows.none { it.id == old.id }
+                            }
                             )
                         .distinctBy { it.id }
                         .sortedByDescending { it.createdAt }
@@ -377,10 +323,11 @@ class PointsViewModel(
                         entries = combinedRows,
                         pending = pendingRows,
                         isOnline = online,
-                        lastUpdated = snapshot.lastServerUpdate,
-                        hasMoreHistory = snapshot.hasMore,
-                        totalPoints = snapshot.totalPoints,
-                        categoryTotals = snapshot.categoryTotals,
+                        lastUpdated = refreshedSnapshot.lastServerUpdate,
+                        hasMoreHistory = refreshedSnapshot.hasMore,
+                        totalPoints = refreshedSnapshot.totalPoints,
+                        categoryTotals = refreshedSnapshot.categoryTotals,
+                        pointsTarget = pointsTarget,
                         isLoadingMore = false,
                         historyPageError = null,
                         error = null
@@ -392,11 +339,6 @@ class PointsViewModel(
     private fun formatWait(elapsedMs: Long): String {
         val days = elapsedMs / (24L * 60 * 60 * 1000)
         val hours = (elapsedMs / (60L * 60 * 1000)) % 24
-
-        return if (days > 0) {
-            "${days}d ${hours}h"
-        } else {
-            "${hours}h"
-        }
+        return if (days > 0) "${days}d ${hours}h" else "${hours}h"
     }
 }

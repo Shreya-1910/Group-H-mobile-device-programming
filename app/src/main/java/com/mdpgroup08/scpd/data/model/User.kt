@@ -27,6 +27,7 @@ data class User(
     val startYear: Int? = null,
     val expectedEndYear: Int? = null,              // Calculated: startYear + degreeLength
     val extensionEndDate: Long? = null,           // Admin extension end date (R6-S4 EX2)
+    val pointsTarget: Int? = null,                // R5-S10: nullable programme-configured target
 
     // R6-S5: Deactivation & email bounce tracking
     val emailBounceCount: Int = 0,
