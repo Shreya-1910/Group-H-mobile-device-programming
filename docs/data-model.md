@@ -7,11 +7,11 @@ Every model has default values so Firestore can create it with `toObject()`.
 
 | Collection | Document ID | Kotlin model | Owner       |
 |---|---|---|-------------|
-| `users` | Firebase Auth uid | `User` | Mark        |
+| `users` | Firebase Auth uid | `User` | Shuming |
 | `events` | auto ID | `Event` | Sanjanaah   |
 | `bookings` | `{eventId}_{studentId}` | `Booking` | Sanjanaah   |
 | `appeals` | auto ID | `Appeal` | Shreyashree |
-| `auditLog` | auto ID, or `event_{eventId}_decision` for approvals | `AuditEntry` | Mark        |
+| `auditLog` | auto ID, or `event_{eventId}_decision` for approvals | `AuditEntry` | Shuming |
 | `eventSecrets` | `{eventId}` | (map) | Ziad |
 | `codeDisplays` | auto ID | `CodeDisplay` | Ziad |
 | `checkIns` | `{eventId}_{studentId}` | `Attendance` | Ziad |
