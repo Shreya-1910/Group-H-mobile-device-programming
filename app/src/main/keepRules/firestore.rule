@@ -274,13 +274,19 @@ service cloud.firestore {
           'counter','decidedAt','decidedBy','manualReason','signature','keyId','sessionExpiredOver30Days',
           'flagNote','flaggedBy','flaggedAt'
         ]) || clubMarksPresent();
-      function clubDecisionAudit() {
-        let prefix = resource.data.status == 'NEEDS_REVIEW' ? 'checkin_review_' : 'checkin_decision_';
-        let p = docPath('audit_logs', prefix + checkInId);
+      function decisionAuditAt(p) {
         return existsAfter(p) && getAfter(p).data.actorId == uid()
           && getAfter(p).data.eventId == resource.data.eventId
           && getAfter(p).data.serverCreatedAt == request.time
           && getAfter(p).data.targetId == checkInId;
+      }
+      function clubDecisionAudit() {
+        let prefix = resource.data.status == 'NEEDS_REVIEW' ? 'checkin_review_' : 'checkin_decision_';
+        // Also one append-only entry per attempt, so a retry after a wrong code (R3-S3) can be decided too
+        return decisionAuditAt(docPath('audit_logs', prefix + checkInId))
+          || (resource.data.status == 'PENDING'
+            && decisionAuditAt(docPath('audit_logs',
+              'checkin_decision_' + checkInId + '_' + string(resource.data.submittedAt))));
       }
       function manualAudit() {
         let p = docPath('audit_logs', 'manual_' + request.resource.data.eventId + '_' + request.resource.data.studentId);
@@ -298,6 +304,27 @@ service cloud.firestore {
           && checkInId == d.eventId + '_' + d.studentId
           && d.method == 'MANUAL' && d.status == 'VERIFIED'
           && d.decidedBy == uid() && validReason(d.manualReason) && manualAudit();
+      }
+      // R3-S3: after a wrong or expired code the student sends a new code. Only their own,
+      // non-final rejection (not appealed, flagged, invalidated or decided by the organiser).
+      function studentRetriesRejected() {
+        let d = request.resource.data;
+        return isStudent() && resource.data.studentId == uid()
+          && resource.data.status == 'REJECTED'
+          && resource.data.get('appealId', null) == null
+          && resource.data.get('flaggedBy', null) == null
+          && resource.data.get('invalidatedBy', null) == null
+          && !(resource.data.get('nextStep', '') in ['You can appeal this decision.',
+            'This attendance record was invalidated by the s-CPD admin.'])
+          && d.studentId == uid() && d.eventId == resource.data.eventId
+          && d.clubId == resource.data.clubId
+          && d.status == 'PENDING' && d.method in ['QR','CODE']
+          && d.get('decidedBy', null) == null && d.get('decidedAt', null) == null
+          && d.keys().hasOnly([
+            'eventId','clubId','studentId','studentName','deviceId','method','sixDigits','qrCounter',
+            'qrSignature','online','submittedAt','serverSubmittedAt','status','reason','nextStep',
+            'counter','decidedAt','decidedBy','signature','keyId','sessionExpiredOver30Days'
+          ]);
       }
       function studentAppealsOwnRejection() {
         let p = docPath('appeals', request.resource.data.appealId);
@@ -364,6 +391,7 @@ service cloud.firestore {
           && resource.data.get('flaggedBy', null) == null
           && resource.data.status in ['PENDING','NEEDS_REVIEW'])
         || studentAppealsOwnRejection()
+        || studentRetriesRejected()
         || (isAdmin() && resource.data.status in ['VERIFIED','NEEDS_REVIEW']
           && request.resource.data.status == 'REJECTED'
           && changed().hasOnly(['status','reason','nextStep','decidedBy','decidedAt','invalidatedBy','invalidatedReason'])
@@ -654,7 +682,7 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /deviceKeys/{userId} {
-      allow read: if signedIn() && (uid() == userId || isAdmin());
+      allow read: if signedIn() && (uid() == userId || isAdmin() || isClub());
       allow create: if signedIn() && uid() == userId
         && request.resource.data.keys().hasOnly(['publicKey','keyId','deviceId','createdAt'])
         && request.resource.data.publicKey is string && request.resource.data.keyId is string;
