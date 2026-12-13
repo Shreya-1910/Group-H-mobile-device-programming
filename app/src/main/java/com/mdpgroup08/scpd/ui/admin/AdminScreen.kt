@@ -40,11 +40,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mdpgroup08.scpd.data.model.Appeal
+import com.mdpgroup08.scpd.data.model.Attendance
 import com.mdpgroup08.scpd.data.model.PointsHistoryItem
 import com.mdpgroup08.scpd.data.model.User
 import com.mdpgroup08.scpd.viewmodel.AdminUiState
 import com.mdpgroup08.scpd.viewmodel.AdminViewModel
 import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
+import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -77,6 +79,11 @@ fun AdminScreen(
                 selected = selectedTab == 3,
                 onClick = { selectedTab = 3 },
                 text = { Text("Points History") }
+            )
+            Tab(
+                selected = selectedTab == 4,
+                onClick = { selectedTab = 4 },
+                text = { Text("Attendance flags (${state.attendanceFlags.size})") }
             )
         }
 
@@ -119,6 +126,64 @@ fun AdminScreen(
                 onQueryChange = viewModel::onPointsHistoryQueryChange,
                 onSearch = viewModel::searchPointsHistory
             )
+
+            4 -> AttendanceFlagQueueContent(
+                flags = state.attendanceFlags,
+                alerts = state.organiserFlagAlerts,
+                reasons = state.attendanceFlagReasons,
+                message = state.statusMessage ?: state.errorMessage,
+                onReasonChange = viewModel::onAttendanceFlagReasonChange,
+                onDecide = viewModel::decideAttendanceFlag
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttendanceFlagQueueContent(
+    flags: List<Attendance>,
+    alerts: List<com.mdpgroup08.scpd.data.model.OrganiserFlagAlert>,
+    reasons: Map<String, String>,
+    message: String?,
+    onReasonChange: (String, String) -> Unit,
+    onDecide: (Attendance, Boolean) -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        message?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        items(alerts, key = { "alert_${it.id}" }) { alert ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("High attendance flag rate · Event ${alert.eventId}", fontWeight = FontWeight.Bold)
+                    Text("${alert.flaggedCount} of ${alert.attendeeCount} checked-in attendees were flagged; review organiser use.")
+                }
+            }
+        }
+        if (flags.isEmpty()) item { Text("No attendance flags waiting for review.") }
+        items(flags.sortedBy { it.reviewDueAt ?: Long.MAX_VALUE }, key = { it.id }) { flag ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Event ${flag.eventId} · Student ${flag.studentId}", fontWeight = FontWeight.SemiBold)
+                    Text("Club ${flag.clubId} · Flagged by ${flag.flaggedBy.orEmpty()}")
+                    Text("Organiser note: ${flag.flagNote.orEmpty()}")
+                    flag.reviewDueAt?.let { dueAt ->
+                        val overdue = System.currentTimeMillis() > dueAt
+                        Text(
+                            (if (overdue) "OVERDUE · " else "") + "Review due ${DateFormat.getDateTimeInstance().format(Date(dueAt))}",
+                            color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedTextField(
+                        value = reasons[flag.id].orEmpty(),
+                        onValueChange = { onReasonChange(flag.id, it) },
+                        label = { Text("Admin decision reason") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onDecide(flag, true) }) { Text("Clear flag") }
+                        Button(onClick = { onDecide(flag, false) }) { Text("Invalidate attendance") }
+                    }
+                }
+            }
         }
     }
 }

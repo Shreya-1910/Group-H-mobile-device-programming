@@ -45,7 +45,11 @@ data class Attendance(
     val signature: String? = null,
     val keyId: String? = null,
     /** R4-S11 EX3: very old offline session expiry requires admin review. */
-    val sessionExpiredOver30Days: Boolean = false
+    val sessionExpiredOver30Days: Boolean = false,
+    val flagNote: String? = null,
+    val flaggedBy: String? = null,
+    val flaggedAt: Long? = null,
+    val reviewDueAt: Long? = null
 ) {
     /** The text the student's phone signed; rebuilt on the club side to check it. */
     fun signedPayload(): String = com.mdpgroup08.scpd.data.attendance.CheckInSigner.payload(
@@ -56,3 +60,13 @@ data class Attendance(
         fun idFor(eventId: String, studentId: String) = "${eventId}_$studentId"
     }
 }
+
+/** Best-effort Spark client alert when a club flags more than one fifth of attendees. */
+data class OrganiserFlagAlert(
+    val id: String = "",
+    val eventId: String = "",
+    val clubId: String = "",
+    val flaggedCount: Int = 0,
+    val attendeeCount: Int = 0,
+    val createdAt: Long = 0L
+)

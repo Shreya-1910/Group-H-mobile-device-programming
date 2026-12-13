@@ -74,7 +74,7 @@ fun AttendanceScreen(
                     modifier = Modifier.testTag("attendanceCount")
                 )
                 state.message?.let { Text("✓ $it", color = Color(0xFF2E7D32)) }
-                // R5-S12 AC1: counts for every status, and the points each Verified student gets
+                // R5-S12 AC1: counts for every status and the authoritative credit state.
                 Text(
                     "Pending ${state.pendingCount} · Needs review ${state.reviewCount} · " +
                         "Rejected ${state.rejectedCount} · Not yet ${state.notYetCount}",
@@ -112,7 +112,8 @@ fun AttendanceScreen(
                     noShowNote = if (state.stillSyncing) "Possible no-show until ${dateTime.format(Date(state.syncDeadline))}" else "No-show",
                     onMarkPresent = { viewModel.startMarking(row) },
                     onApprove = { viewModel.startReview(row, approve = true) },
-                    onReject = { viewModel.startReview(row, approve = false) }
+                    onReject = { viewModel.startReview(row, approve = false) },
+                    onFlag = { viewModel.startFlagging(row) }
                 )
             }
             if (state.scansPerDisplay.isNotEmpty()) {
@@ -184,6 +185,30 @@ fun AttendanceScreen(
             dismissButton = { TextButton(onClick = viewModel::cancelReview) { Text("Cancel") } }
         )
     }
+
+    state.flagging?.let { row ->
+        AlertDialog(
+            onDismissRequest = viewModel::cancelFlagging,
+            title = { Text("Flag ${row.name} for review?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Any existing credit stays until the s-CPD admin decides.")
+                    OutlinedTextField(
+                        value = state.flagNote,
+                        onValueChange = viewModel::onFlagNoteChange,
+                        label = { Text("Why is this attendance suspicious?") },
+                        isError = state.flagError != null,
+                        supportingText = state.flagError?.let { { Text(it) } },
+                        modifier = Modifier.fillMaxWidth().testTag("attendanceFlagNote")
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmFlag, enabled = !state.isSaving) { Text("Send to admin") }
+            },
+            dismissButton = { TextButton(onClick = viewModel::cancelFlagging) { Text("Cancel") } }
+        )
+    }
 }
 
 @Composable
@@ -193,7 +218,8 @@ private fun AttendanceRowCard(
     noShowNote: String,
     onMarkPresent: () -> Unit,
     onApprove: () -> Unit,
-    onReject: () -> Unit
+    onReject: () -> Unit,
+    onFlag: () -> Unit
 ) {
     val status = row.checkIn?.status
     val (label, color) = when (status) {
@@ -208,16 +234,24 @@ private fun AttendanceRowCard(
             Column(Modifier.weight(1f)) {
                 Text(row.name, style = MaterialTheme.typography.titleSmall)
                 row.checkIn?.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (row.checkIn?.flagNote != null) Text("Flagged: ${row.checkIn.flagNote}", style = MaterialTheme.typography.bodySmall)
                 row.checkIn?.manualReason?.let { Text("Manual: $it", style = MaterialTheme.typography.bodySmall) }
-                // R5-S12: credit for Verified students; EX4: booked but no record yet
-                if (status == AttendanceStatus.VERIFIED && pointsEach > 0) {
-                    Text("+$pointsEach points", style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32))
+                // R5-S12: show the Firestore ledger state, not an assumed future credit.
+                when (row.pointsStatus) {
+                    "CREDITED" -> Text("+$pointsEach points credited", style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32))
+                    "REVERSED" -> Text("Points reversed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    else -> if (status == AttendanceStatus.VERIFIED && pointsEach > 0) {
+                        Text("Verified · credit pending event end or processing", style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32))
+                    }
                 }
                 if (status == null) {
                     Text(noShowNote, style = MaterialTheme.typography.bodySmall)
                 }
             }
             Text(label, color = color, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp))
+            if (status == AttendanceStatus.VERIFIED) {
+                TextButton(onClick = onFlag, enabled = true) { Text("Flag") }
+            }
             if (status != AttendanceStatus.VERIFIED && status != AttendanceStatus.NEEDS_REVIEW) {
                 TextButton(onClick = onMarkPresent) { Text("Mark present") }
             }

@@ -2,12 +2,21 @@
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     id("com.google.devtools.ksp")
-    id("com.google.gms.google-services")
+
 }
 
 val useFirebaseEmulators = project.findProperty("useFirebaseEmulators")?.toString()?.toBoolean() ?: false
+val firestoreEmulatorPort = project.findProperty("firebaseFirestoreEmulatorPort")?.toString()?.toIntOrNull() ?: 18088
+val firebaseEmulatorHost = project.findProperty("firebaseEmulatorHost")?.toString() ?: "127.0.0.1"
+require(firestoreEmulatorPort in 1..65535) { "firebaseFirestoreEmulatorPort must be a valid TCP port" }
+
+if (!useFirebaseEmulators) apply(plugin = "com.google.gms.google-services")
 
 android {
+    if (useFirebaseEmulators) {
+        sourceSets["main"].res.srcDir("src/demoRes")
+        defaultConfig.applicationIdSuffix = ".demo"
+    }
     namespace = "com.mdpgroup08.scpd"
     compileSdk {
         version = release(37)
@@ -22,6 +31,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "USE_FIREBASE_EMULATORS", useFirebaseEmulators.toString())
+        buildConfigField("int", "FIRESTORE_EMULATOR_PORT", firestoreEmulatorPort.toString())
+        buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
+        manifestPlaceholders["messagingAutoInit"] = (!useFirebaseEmulators).toString()
+        manifestPlaceholders["usesCleartextTraffic"] = useFirebaseEmulators.toString()
     }
 
     buildTypes {

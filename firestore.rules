@@ -1,0 +1,669 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function userPath(userId) {
+      return /databases/$(database)/documents/users/$(userId);
+    }
+    function docPath(collectionName, documentId) {
+      return /databases/$(database)/documents/$(collectionName)/$(documentId);
+    }
+    function profile() { return get(userPath(uid())).data; }
+    // Missing profile reads evaluate to false on field access. Avoid a separate exists()
+    // check before every role check; it adds expressions without changing authorization.
+    function isStudent() { return signedIn() && profile().role in ['STUDENT', 'Student']; }
+    function isClub() { return signedIn() && profile().role == 'CLUB' && profile().clubId is string; }
+    function isAdmin() { return signedIn() && profile().role == 'ADMIN'; }
+    function ownsClub(clubId) { return isClub() && profile().clubId == clubId; }
+    function eventPath(eventId) {
+      return /databases/$(database)/documents/events/$(eventId);
+    }
+    function attendancePath(eventId, studentId) {
+      let documentId = eventId + '_' + studentId;
+      return docPath('checkIns', documentId);
+    }
+    function bookingPath(eventId, studentId) {
+      let documentId = eventId + '_' + studentId;
+      return docPath('bookings', documentId);
+    }
+    function pointsPath(entryId) {
+      return /databases/$(database)/documents/pointsEntries/$(entryId);
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function validReason(reason) { return reason is string && reason.size() >= 3 && reason.size() <= 500; }
+    function ownsEvent(eventId) {
+      let p = eventPath(eventId);
+      let event = get(p).data;
+      return exists(p) && (isAdmin() || ownsClub(event.clubId));
+    }
+    function eventApprovedAndEnded(eventId) {
+      let p = eventPath(eventId);
+      let event = get(p).data;
+      return exists(p) && event.status == 'APPROVED'
+        && event.endTime <= request.time.toMillis();
+    }
+    function verifiedCheckIn(eventId, studentId) {
+      let p = attendancePath(eventId, studentId);
+      let attendance = getAfter(p).data;
+      let event = get(eventPath(eventId)).data;
+      let flagPath = docPath('attendanceFlags', eventId + '_' + studentId);
+      return exists(p) && attendance.eventId == eventId
+        && attendance.studentId == studentId && attendance.clubId == event.clubId
+        && attendance.status == 'VERIFIED'
+        && (!exists(flagPath) || get(flagPath).data.status != 'PENDING');
+    }
+    function matchingAuditAfter(auditId, action, targetId) {
+      let legacy = docPath('auditLog', auditId);
+      let app = docPath('audit_logs', auditId);
+      return (existsAfter(legacy)
+        && getAfter(legacy).data.actorId == uid()
+        && getAfter(legacy).data.action == action
+        && getAfter(legacy).data.targetId == targetId
+        && validReason(getAfter(legacy).data.reason))
+        || (existsAfter(app)
+        && getAfter(app).data.actorId == uid()
+        && getAfter(app).data.action == action
+        && getAfter(app).data.targetId == targetId
+        && validReason(getAfter(app).data.reason));
+    }
+
+    // Private account documents. Role and ownership fields are never self-editable.
+    match /users/{userId} {
+      allow get: if signedIn() && (uid() == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn() && uid() == userId
+        && request.resource.data.role == 'STUDENT'
+        && request.resource.data.keys().hasOnly([
+          'id','name','email','role','clubId','clubName','pdpaAccepted','accountStatus',
+          'registeredAt','publicKey','deviceId','currentYear','degreeName','degreeLength',
+          'startYear','expectedEndYear','extensionEndDate','emailBounceCount','deactivatedAt'
+        ]);
+      allow update: if isAdmin()
+        || (signedIn() && uid() == userId
+          && changed().hasOnly(['name','publicKey','deviceId','accountStatus'])
+          && (!changed().hasAny(['accountStatus'])
+            || (resource.data.accountStatus == 'PENDING_VERIFICATION'
+              && request.resource.data.accountStatus == 'ACTIVE')));
+      allow delete: if false;
+    }
+    // Minimal display name only; used by event clubs to render booked attendees.
+    match /publicProfiles/{userId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && uid() == userId
+        && request.resource.data.keys().hasOnly(['displayName'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 100;
+      allow delete: if false;
+    }
+
+    // Deterministic device claim avoids broad user-directory reads during registration.
+    match /deviceClaims/{deviceId} {
+      allow get: if signedIn() && (resource == null || resource.data.ownerUid == uid() || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn() && request.resource.data.ownerUid == uid()
+        && request.resource.data.deviceId == deviceId
+        && request.resource.data.keys().hasOnly(['ownerUid','deviceId','createdAt']);
+      allow update, delete: if false;
+    }
+
+    // Event data is public to signed-in users; writes remain role and lifecycle constrained.
+    match /events/{eventId} {
+      function waitlistBefore() { return resource.data.get('waitlist', []); }
+      function waitlistAfter() { return request.resource.data.get('waitlist', []); }
+      function beforeBookingCutoff() { return request.time.toMillis() < resource.data.startTime - 7200000; }
+      function confirmedBefore(studentId) {
+        return exists(bookingPath(eventId, studentId))
+          && get(bookingPath(eventId, studentId)).data.status == 'CONFIRMED';
+      }
+      function confirmedAfter(studentId) {
+        let p = bookingPath(eventId, studentId);
+        return existsAfter(p) && getAfter(p).data.status == 'CONFIRMED';
+      }
+      function validStudentBookingChange() {
+        let delta = request.resource.data.bookedCount - resource.data.bookedCount;
+        return isStudent() && resource.data.status == 'APPROVED'
+          && changed().hasOnly(['bookedCount','waitlist'])
+          && request.resource.data.bookedCount >= 0
+          && request.resource.data.bookedCount <= resource.data.capacity
+          && ((beforeBookingCutoff() && delta == 1 && !confirmedBefore(uid())
+              && confirmedAfter(uid())
+              && waitlistAfter() == waitlistBefore().removeAll([uid()]))
+            || (beforeBookingCutoff() && delta == -1 && confirmedBefore(uid())
+              && !confirmedAfter(uid()) && waitlistBefore().size() == 0
+              && waitlistAfter().size() == 0)
+            || (beforeBookingCutoff() && delta == 0 && confirmedBefore(uid())
+              && !confirmedAfter(uid()) && waitlistBefore().size() > 0
+              && waitlistAfter() == waitlistBefore().removeAll([waitlistBefore()[0]])
+              && confirmedAfter(waitlistBefore()[0]))
+            || (beforeBookingCutoff() && delta == 0 && !confirmedBefore(uid())
+              && resource.data.bookedCount >= resource.data.capacity
+              && !(uid() in waitlistBefore())
+              && waitlistAfter() == waitlistBefore().concat([uid()]))
+            || (delta == 0 && uid() in waitlistBefore()
+              && waitlistAfter() == waitlistBefore().removeAll([uid()])));
+      }
+      allow read: if signedIn();
+      allow create: if ownsClub(request.resource.data.clubId)
+        && request.resource.data.status in ['DRAFT','PENDING']
+        && request.resource.data.title is string && request.resource.data.title.size() > 0
+        && request.resource.data.requestedPoints is int
+        && request.resource.data.requestedPoints >= 1 && request.resource.data.requestedPoints <= 10
+        && request.resource.data.capacity is int && request.resource.data.capacity >= 1
+        && request.resource.data.startTime is int && request.resource.data.endTime is int
+        && request.resource.data.endTime > request.resource.data.startTime
+        && request.resource.data.get('approvedPoints', null) == null
+        && request.resource.data.get('bookedCount', 0) == 0
+        && request.resource.data.get('waitlist', []).size() == 0;
+      allow update: if (isClub() && profile().clubId == resource.data.clubId && (
+          (resource.data.status == 'DRAFT'
+          && request.resource.data.status in ['DRAFT','PENDING']
+          && request.resource.data.clubId == resource.data.clubId
+          && changed().hasOnly(['title','description','category','location','venueLat','venueLng',
+            'startTime','endTime','requestedPoints','capacity','status','submittedAt'])
+          && request.resource.data.title is string
+          && request.resource.data.requestedPoints is int
+          && request.resource.data.requestedPoints >= 1 && request.resource.data.requestedPoints <= 10
+          && request.resource.data.capacity is int && request.resource.data.capacity >= 1
+          && request.resource.data.endTime > request.resource.data.startTime)
+          || (request.resource.data.status == 'CANCELLED' && resource.data.status == 'APPROVED'
+          && request.time.toMillis() < resource.data.startTime
+          && request.resource.data.cancellationReason is string
+          && request.resource.data.cancellationReason.size() > 0
+          && changed().hasOnly(['status','cancellationReason'])
+          && existsAfter(docPath('audit_logs', 'event_cancel_' + eventId))
+          && getAfter(docPath('audit_logs', 'event_cancel_' + eventId)).data.actorId == uid())
+        ))
+        || (isAdmin() && (
+          (resource.data.status == 'PENDING'
+          && request.time.toMillis() < resource.data.startTime
+          && changed().hasOnly(['status','approvedPoints','rejectionReason'])
+          && ((request.resource.data.status == 'APPROVED'
+              && request.resource.data.approvedPoints is int
+              && request.resource.data.approvedPoints >= 1
+              && request.resource.data.approvedPoints <= resource.data.requestedPoints
+              && matchingAuditAfter('event_' + eventId + '_decision','EVENT_APPROVED',eventId))
+            || (request.resource.data.status == 'REJECTED'
+              && request.resource.data.rejectionReason is string
+              && request.resource.data.rejectionReason.size() > 0
+              && matchingAuditAfter('event_' + eventId + '_decision','EVENT_REJECTED',eventId))))
+          || (resource.data.status == 'APPROVED'
+          && request.time.toMillis() < resource.data.startTime
+          && changed().hasOnly(['approvedPoints','correctionRevision'])
+          && request.resource.data.approvedPoints is int
+          && request.resource.data.approvedPoints >= 1 && request.resource.data.approvedPoints <= 10
+          && request.resource.data.approvedPoints <= resource.data.requestedPoints
+          && request.resource.data.correctionRevision is int
+          && request.resource.data.correctionRevision == resource.data.get('correctionRevision',0) + 1
+          && matchingAuditAfter('event_correction_' + eventId + '_' + string(request.resource.data.correctionRevision),'APPROVED_POINTS_CORRECTED',eventId))
+          || changed().hasOnly(['bookedCount','waitlist'])))
+        || (resource.data.status == 'PENDING' && request.time.toMillis() >= resource.data.startTime
+          && request.resource.data.status == 'EXPIRED' && changed().hasOnly(['status']))
+        || (changed().hasAny(['bookedCount','waitlist']) && validStudentBookingChange());
+      allow delete: if false;
+    }
+
+    // Booking permissions preserve the paired event counter/queue transaction invariant.
+    match /bookings/{bookingId} {
+      function bookingOpen(eventId) {
+        let e = get(eventPath(eventId)).data;
+        return e.status == 'APPROVED'
+          && request.time.toMillis() < e.startTime - 7200000;
+      }
+      function cancellationKeepsCountersConsistent(eventId) {
+        let e = get(eventPath(eventId)).data;
+        let after = getAfter(eventPath(eventId)).data;
+        return (after.bookedCount == e.bookedCount - 1
+            && after.get('waitlist', []) == e.get('waitlist', []))
+          || (e.get('waitlist', []).size() > 0
+            && after.bookedCount == e.bookedCount
+            && after.get('waitlist', []) == e.get('waitlist', []).removeAll([e.get('waitlist', [])[0]])
+            && getAfter(bookingPath(eventId, e.get('waitlist', [])[0])).data.status == 'CONFIRMED');
+      }
+      function ownBookingWrite() {
+        let d = request.resource.data;
+        let ep = eventPath(d.eventId);
+        return isStudent() && d.studentId == uid()
+          && bookingId == d.eventId + '_' + uid()
+          && ((d.status == 'CONFIRMED' && d.get('fromWaitlist', false) == false
+              && bookingOpen(d.eventId)
+              && getAfter(ep).data.bookedCount == get(ep).data.bookedCount + 1)
+            || (d.status == 'CANCELLED' && resource != null
+              && resource.data.status == 'CONFIRMED'
+              && bookingOpen(d.eventId)
+              && cancellationKeepsCountersConsistent(d.eventId)));
+      }
+      function promotedBookingWrite() {
+        let d = request.resource.data;
+        let ep = eventPath(d.eventId);
+        let wl = get(ep).data.get('waitlist', []);
+        return isStudent() && bookingOpen(d.eventId) && wl.size() > 0 && d.studentId == wl[0]
+          && bookingId == d.eventId + '_' + wl[0]
+          && d.status == 'CONFIRMED' && d.get('fromWaitlist', false) == true
+          && getAfter(ep).data.get('waitlist', []) == wl.removeAll([wl[0]])
+          && getAfter(bookingPath(d.eventId, uid())).data.status == 'CANCELLED';
+      }
+      allow read: if signedIn() && (resource == null || resource.data.studentId == uid() || isAdmin()
+        || (exists(eventPath(resource.data.eventId))
+          && ownsClub(get(eventPath(resource.data.eventId)).data.clubId)));
+      allow create: if ownBookingWrite() || promotedBookingWrite();
+      allow update: if (ownBookingWrite() || promotedBookingWrite())
+        && changed().hasOnly(['status','cancelledAt','fromWaitlist','createdAt'])
+        && request.resource.data.eventId == resource.data.eventId
+        && request.resource.data.studentId == resource.data.studentId
+        || (isAdmin() && changed().hasOnly(['status','cancelledAt','noShowAt']));
+      allow delete: if false;
+    }
+
+    // Attendance: students submit pending scans; event clubs decide; clubs can mark booked students present.
+    match /checkIns/{checkInId} {
+      allow read: if signedIn() && (resource == null || resource.data.studentId == uid() || isAdmin()
+        || ownsClub(resource.data.clubId));
+      allow create: if isStudent()
+        && request.resource.data.studentId == uid()
+        && checkInId == request.resource.data.eventId + '_' + uid()
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.method in ['QR','CODE']
+        && exists(eventPath(request.resource.data.eventId))
+        && get(eventPath(request.resource.data.eventId)).data.clubId == request.resource.data.clubId
+        && get(eventPath(request.resource.data.eventId)).data.status == 'APPROVED'
+        && request.resource.data.keys().hasOnly([
+          'eventId','clubId','studentId','studentName','deviceId','method','sixDigits','qrCounter',
+          'qrSignature','online','submittedAt','serverSubmittedAt','status','reason','nextStep',
+          'counter','decidedAt','decidedBy','manualReason','signature','keyId','sessionExpiredOver30Days',
+          'flagNote','flaggedBy','flaggedAt'
+        ]) || clubMarksPresent();
+      function clubDecisionAudit() {
+        let prefix = resource.data.status == 'NEEDS_REVIEW' ? 'checkin_review_' : 'checkin_decision_';
+        let p = docPath('audit_logs', prefix + checkInId);
+        return existsAfter(p) && getAfter(p).data.actorId == uid()
+          && getAfter(p).data.eventId == resource.data.eventId
+          && getAfter(p).data.serverCreatedAt == request.time
+          && getAfter(p).data.targetId == checkInId;
+      }
+      function manualAudit() {
+        let p = docPath('audit_logs', 'manual_' + request.resource.data.eventId + '_' + request.resource.data.studentId);
+        let bp = bookingPath(request.resource.data.eventId, request.resource.data.studentId);
+        return existsAfter(p) && getAfter(p).data.actorId == uid()
+          && getAfter(p).data.targetId == checkInId
+          && getAfter(p).data.action == 'CHECK_IN_MARKED_PRESENT'
+          && getAfter(p).data.eventId == request.resource.data.eventId
+          && exists(bp) && get(bp).data.status == 'CONFIRMED';
+      }
+      function clubMarksPresent() {
+        let d = request.resource.data;
+        return ownsClub(d.clubId) && get(eventPath(d.eventId)).data.clubId == d.clubId
+          && get(eventPath(d.eventId)).data.status == 'APPROVED'
+          && checkInId == d.eventId + '_' + d.studentId
+          && d.method == 'MANUAL' && d.status == 'VERIFIED'
+          && d.decidedBy == uid() && validReason(d.manualReason) && manualAudit();
+      }
+      function studentAppealsOwnRejection() {
+        let p = docPath('appeals', request.resource.data.appealId);
+        return isStudent() && resource.data.studentId == uid()
+          && resource.data.status == 'REJECTED'
+          && request.resource.data.status == 'NEEDS_REVIEW'
+          && changed().hasOnly(['status','reason','nextStep','appealId','decidedBy','decidedAt'])
+          && existsAfter(p) && getAfter(p).data.studentId == uid()
+          && getAfter(p).data.status == 'PENDING'
+          && getAfter(p).data.targetId == checkInId;
+      }
+      function clubFlagsVerifiedAttendance() {
+        let d = request.resource.data;
+        let flagId = d.eventId + '_' + d.studentId;
+        let flagPath = docPath('attendanceFlags', flagId);
+        let auditPath = docPath('audit_logs', 'attendance_flag_' + flagId);
+        let noticePath = docPath('notifications', 'attendance_flag_' + flagId);
+        return ownsClub(resource.data.clubId)
+          && resource.data.status == 'VERIFIED'
+          && d.status == 'NEEDS_REVIEW'
+          && d.clubId == resource.data.clubId
+          && d.studentId == resource.data.studentId
+          && d.eventId == resource.data.eventId
+          && changed().hasOnly(['status','reason','nextStep','flagNote','flaggedBy','flaggedAt'])
+          && validReason(d.flagNote) && d.reason == 'Under review by s-CPD admin'
+          && d.flaggedBy == uid() && d.flaggedAt is int
+          && exists(flagPath) && get(flagPath).data.status == 'PENDING'
+          && get(flagPath).data.eventId == d.eventId
+          && get(flagPath).data.studentId == d.studentId
+          && get(flagPath).data.clubId == d.clubId
+          && get(flagPath).data.note == d.flagNote
+          && get(flagPath).data.createdBy == uid()
+          && exists(auditPath) && get(auditPath).data.actorId == uid()
+          && exists(noticePath) && get(noticePath).data.userId == d.studentId;
+      }
+      function adminClearsAttendanceFlag() {
+        let flagPath = docPath('attendanceFlags', resource.data.eventId + '_' + resource.data.studentId);
+        let auditPath = docPath('auditLog', 'attendance_flag_decision_' + resource.data.eventId + '_' + resource.data.studentId);
+        let noticePath = docPath('notifications', 'attendance_flag_decision_' + resource.data.eventId + '_' + resource.data.studentId);
+        return isAdmin() && resource.data.status == 'NEEDS_REVIEW'
+          && request.resource.data.status == 'VERIFIED'
+          && changed().hasOnly(['status','reason','nextStep','decidedBy','decidedAt'])
+          && request.resource.data.decidedBy == uid()
+          && existsAfter(flagPath) && getAfter(flagPath).data.status == 'GRANTED'
+          && getAfter(flagPath).data.decidedBy == uid()
+          && validReason(getAfter(flagPath).data.decisionReason)
+          && existsAfter(auditPath) && getAfter(auditPath).data.actorId == uid()
+          && getAfter(auditPath).data.action == 'ATTENDANCE_FLAG_CLEARED'
+          && existsAfter(noticePath) && getAfter(noticePath).data.userId == resource.data.studentId;
+      }
+      allow update: if clubFlagsVerifiedAttendance()
+        || adminClearsAttendanceFlag()
+        || (ownsClub(resource.data.clubId)
+          && changed().hasOnly(['status','reason','nextStep','counter','decidedBy','decidedAt'])
+          && resource.data.get('appealId', null) == null
+          && resource.data.get('flaggedBy', null) == null
+          && resource.data.status in ['PENDING','NEEDS_REVIEW']
+          && request.resource.data.status in ['VERIFIED','REJECTED','NEEDS_REVIEW']
+          && request.resource.data.decidedBy == uid()
+          && clubDecisionAudit())
+        || (clubMarksPresent() && request.resource.data.clubId == resource.data.clubId
+          && request.resource.data.studentId == resource.data.studentId
+          && resource.data.get('appealId', null) == null
+          && resource.data.get('flaggedBy', null) == null
+          && resource.data.status in ['PENDING','NEEDS_REVIEW'])
+        || studentAppealsOwnRejection()
+        || (isAdmin() && resource.data.status in ['VERIFIED','NEEDS_REVIEW']
+          && request.resource.data.status == 'REJECTED'
+          && changed().hasOnly(['status','reason','nextStep','decidedBy','decidedAt','invalidatedBy','invalidatedReason'])
+          && request.resource.data.decidedBy == uid()
+          && request.resource.data.invalidatedBy == uid()
+          && validReason(request.resource.data.reason)
+          && request.resource.data.invalidatedReason == request.resource.data.reason
+          && existsAfter(docPath('auditLog', 'attendance_invalid_' + request.resource.data.eventId + '_' + request.resource.data.studentId))
+          && getAfter(docPath('auditLog', 'attendance_invalid_' + request.resource.data.eventId + '_' + request.resource.data.studentId)).data.actorId == uid())
+        || (isAdmin() && resource.data.status == 'NEEDS_REVIEW'
+          && request.resource.data.status in ['VERIFIED','REJECTED']
+          && changed().hasOnly(['status','reason','nextStep','decidedBy','decidedAt'])
+          && request.resource.data.decidedBy == uid()
+          && resource.data.appealId is string
+          && existsAfter(docPath('appeals', resource.data.appealId))
+          && getAfter(docPath('appeals', resource.data.appealId)).data.status
+              == (request.resource.data.status == 'VERIFIED' ? 'GRANTED' : 'DENIED'));
+      allow delete: if false;
+    }
+
+    // R5-S13: append-only club flags; only admins may resolve a pending flag.
+    match /attendanceFlags/{flagId} {
+      allow get: if isAdmin() || (resource.data.clubId is string && ownsClub(resource.data.clubId));
+      allow list: if isAdmin() || ownsClub(resource.data.clubId);
+      allow create: if isClub()
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.serverCreatedAt == request.time
+        && request.resource.data.dueAt is int
+        && request.resource.data.dueAt > request.time.toMillis()
+        && request.resource.data.dueAt <= request.time.toMillis() + 7 * 24 * 60 * 60 * 1000
+        && request.resource.data.eventId is string
+        && request.resource.data.studentId is string
+        && request.resource.data.clubId == profile().clubId
+        && flagId == request.resource.data.eventId + '_' + request.resource.data.studentId
+        && validReason(request.resource.data.note)
+        && exists(attendancePath(request.resource.data.eventId, request.resource.data.studentId))
+        && get(attendancePath(request.resource.data.eventId, request.resource.data.studentId)).data.status == 'VERIFIED'
+        && get(attendancePath(request.resource.data.eventId, request.resource.data.studentId)).data.clubId == profile().clubId
+        && get(attendancePath(request.resource.data.eventId, request.resource.data.studentId)).data.get('flagNote', null) == null
+        && existsAfter(docPath('audit_logs', 'attendance_flag_' + flagId))
+        && getAfter(docPath('audit_logs', 'attendance_flag_' + flagId)).data.action == 'ATTENDANCE_FLAGGED'
+        && existsAfter(docPath('notifications', 'attendance_flag_' + flagId))
+        && getAfter(docPath('notifications', 'attendance_flag_' + flagId)).data.userId == request.resource.data.studentId;
+      allow update: if isAdmin() && resource.data.status == 'PENDING'
+        && request.resource.data.status in ['GRANTED','DENIED']
+        && changed().hasOnly(['status','decidedBy','decisionReason','decidedAt'])
+        && request.resource.data.decidedBy == uid()
+        && validReason(request.resource.data.decisionReason)
+        && request.resource.data.decidedAt is int
+        && existsAfter(attendancePath(resource.data.eventId, resource.data.studentId))
+        && getAfter(attendancePath(resource.data.eventId, resource.data.studentId)).data.status
+          == (request.resource.data.status == 'GRANTED' ? 'VERIFIED' : 'REJECTED');
+      allow delete: if false;
+    }
+
+    match /organiserFlagAlerts/{alertId} {
+      allow read: if isAdmin();
+      allow create: if isClub()
+        && alertId == request.resource.data.eventId
+        && request.resource.data.clubId == profile().clubId
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.serverCreatedAt == request.time
+        && request.resource.data.flaggedCount is int
+        && request.resource.data.attendeeCount is int
+        && request.resource.data.flaggedCount > 0
+        && request.resource.data.attendeeCount > 0
+        && request.resource.data.flaggedCount * 5 > request.resource.data.attendeeCount
+        && exists(docPath('attendanceFlags', request.resource.data.eventId + '_' + request.resource.data.studentId))
+        && get(docPath('attendanceFlags', request.resource.data.eventId + '_' + request.resource.data.studentId)).data.clubId == profile().clubId;
+      allow update, delete: if false;
+    }
+
+    // Append-only shared ledger. Club client can create only deterministic earned credits.
+    // Admin may append reversals or appeal-granted credits; no role can edit/delete history.
+    match /pointsEntries/{entryId} {
+      function validClubAttendanceCredit() {
+        let d = request.resource.data;
+        let ep = eventPath(d.eventId);
+        let ap = attendancePath(d.eventId, d.studentId);
+        let fp = docPath('attendanceFlags', d.eventId + '_' + d.studentId);
+        let event = get(ep).data;
+        let attendance = get(ap).data;
+        let auditPath = docPath('audit_logs', 'credit_' + entryId);
+        let noticePath = docPath('notifications', 'credit_' + entryId);
+        let audit = getAfter(auditPath).data;
+        let notice = getAfter(noticePath).data;
+        return d.source == 'ATTENDANCE' && d.status == 'CREDITED'
+          && d.studentId is string && d.eventId is string
+          && entryId == d.eventId + '_' + d.studentId
+          && exists(ep) && event.clubId == profile().clubId
+          && event.status == 'APPROVED' && event.endTime <= request.time.toMillis()
+          && exists(ap) && attendance.eventId == d.eventId && attendance.studentId == d.studentId
+          && attendance.clubId == event.clubId && attendance.status == 'VERIFIED'
+          && (!exists(fp) || get(fp).data.status != 'PENDING')
+          && d.points is int && d.points >= 1 && d.points <= 10
+          && d.points == event.approvedPoints
+          && d.serverCreatedAt == request.time
+          && d.keys().hasOnly(['studentId','eventId','eventTitle','category','points',
+            'status','source','reason','createdAt','serverCreatedAt','actorId'])
+          && d.actorId == uid()
+          && existsAfter(auditPath) && audit.actorId == uid()
+          && audit.action == 'POINTS_CREDITED' && audit.targetId == entryId
+          && existsAfter(noticePath) && notice.userId == d.studentId && notice.actorId == uid();
+      }
+      allow read: if signedIn() && (resource == null || resource.data.studentId == uid() || isAdmin()
+        || (resource.data.eventId is string && exists(eventPath(resource.data.eventId))
+          && ownsClub(get(eventPath(resource.data.eventId)).data.clubId)));
+      allow create: if isClub() && validClubAttendanceCredit()
+        || (request.resource.data.source == 'REVERSAL'
+          && isAdmin() && request.resource.data.status == 'REVERSED'
+          && request.resource.data.source == 'REVERSAL'
+          && entryId == 'reversal_' + request.resource.data.reversesEntryId
+          && exists(pointsPath(request.resource.data.reversesEntryId))
+          && get(pointsPath(request.resource.data.reversesEntryId)).data.status == 'CREDITED'
+          && request.resource.data.studentId == get(pointsPath(request.resource.data.reversesEntryId)).data.studentId
+          && request.resource.data.eventId == get(pointsPath(request.resource.data.reversesEntryId)).data.eventId
+          && request.resource.data.points == get(pointsPath(request.resource.data.reversesEntryId)).data.points
+          && exists(attendancePath(request.resource.data.eventId,request.resource.data.studentId))
+          && get(attendancePath(request.resource.data.eventId,request.resource.data.studentId)).data.status == 'REJECTED'
+          && get(attendancePath(request.resource.data.eventId,request.resource.data.studentId)).data.invalidatedBy == uid()
+          && request.resource.data.actorId == uid()
+          && request.resource.data.serverCreatedAt == request.time
+          && existsAfter(docPath('auditLog', 'invalid_reversal_' + request.resource.data.reversesEntryId))
+          && getAfter(docPath('auditLog', 'invalid_reversal_' + request.resource.data.reversesEntryId)).data.actorId == uid()
+          && getAfter(docPath('auditLog', 'invalid_reversal_' + request.resource.data.reversesEntryId)).data.targetId == request.resource.data.reversesEntryId
+          && existsAfter(docPath('notifications', 'reversal_' + request.resource.data.reversesEntryId))
+          && getAfter(docPath('notifications', 'reversal_' + request.resource.data.reversesEntryId)).data.userId == request.resource.data.studentId
+          && validReason(request.resource.data.reason))
+        || (request.resource.data.source == 'APPEAL'
+          && isAdmin() && request.resource.data.status == 'CREDITED'
+          && request.resource.data.source == 'APPEAL'
+          && get(eventPath(request.resource.data.eventId)).data.status == 'APPROVED'
+          && existsAfter(docPath('appeals', request.resource.data.appealId))
+          && getAfter(docPath('appeals', request.resource.data.appealId)).data.status == 'GRANTED'
+          && request.resource.data.studentId == getAfter(docPath('appeals', request.resource.data.appealId)).data.studentId
+          && request.resource.data.eventId == getAfter(docPath('appeals', request.resource.data.appealId)).data.eventId
+          && request.resource.data.actorId == uid()
+          && request.resource.data.serverCreatedAt == request.time
+          && request.resource.data.points is int && request.resource.data.points >= 1
+          && request.resource.data.points <= 10
+          && ((getAfter(docPath('appeals', request.resource.data.appealId)).data.targetType == 'ATTENDANCE'
+              && entryId == request.resource.data.eventId + '_' + request.resource.data.studentId
+              && eventApprovedAndEnded(request.resource.data.eventId)
+              && verifiedCheckIn(request.resource.data.eventId,request.resource.data.studentId)
+              && request.resource.data.points == get(eventPath(request.resource.data.eventId)).data.approvedPoints)
+            || (getAfter(docPath('appeals', request.resource.data.appealId)).data.targetType == 'POINTS'
+              && entryId == 'appeal_' + request.resource.data.appealId
+              && exists(pointsPath(getAfter(docPath('appeals', request.resource.data.appealId)).data.targetId))
+              && get(pointsPath(getAfter(docPath('appeals', request.resource.data.appealId)).data.targetId)).data.status == 'REVERSED'
+              && request.resource.data.eventId == get(pointsPath(getAfter(docPath('appeals', request.resource.data.appealId)).data.targetId)).data.eventId
+              && request.resource.data.points == get(pointsPath(getAfter(docPath('appeals', request.resource.data.appealId)).data.targetId)).data.points)));
+      allow update, delete: if false;
+    }
+
+    match /pointsCorrections/{correctionId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.eventId is string
+        && exists(eventPath(resource.data.eventId)) && ownsClub(get(eventPath(resource.data.eventId)).data.clubId));
+      allow create: if isAdmin()
+        && correctionId == 'event_correction_' + request.resource.data.eventId + '_' + string(getAfter(eventPath(request.resource.data.eventId)).data.correctionRevision)
+        && getAfter(eventPath(request.resource.data.eventId)).data.correctionRevision
+          == get(eventPath(request.resource.data.eventId)).data.get('correctionRevision',0) + 1
+        && request.resource.data.actorId == uid()
+        && validReason(request.resource.data.reason)
+        && request.resource.data.previousPoints == get(eventPath(request.resource.data.eventId)).data.approvedPoints
+        && request.resource.data.newPoints == getAfter(eventPath(request.resource.data.eventId)).data.approvedPoints
+        && request.resource.data.newPoints is int
+        && request.resource.data.newPoints >= 1 && request.resource.data.newPoints <= 10
+        && request.resource.data.serverCreatedAt == request.time
+        && matchingAuditAfter(correctionId, 'APPROVED_POINTS_CORRECTED', request.resource.data.eventId);
+      allow update, delete: if false;
+    }
+
+    match /appeals/{appealId} {
+      function appealWithinDeadline() {
+        let eventId = request.resource.data.eventId;
+        let studentId = request.resource.data.studentId;
+        let targetId = request.resource.data.targetId;
+        return (request.resource.data.targetType == 'ATTENDANCE'
+            && exists(attendancePath(eventId,studentId))
+            && get(attendancePath(eventId,studentId)).data.decidedAt is int
+            && request.time.toMillis() <= get(attendancePath(eventId,studentId)).data.decidedAt + 1209600000)
+          || (request.resource.data.targetType == 'POINTS'
+            && exists(pointsPath(targetId))
+            && get(pointsPath(targetId)).data.createdAt is int
+            && request.time.toMillis() <= get(pointsPath(targetId)).data.createdAt + 1209600000);
+      }
+      allow read: if signedIn() && (resource == null || resource.data.studentId == uid() || isAdmin());
+      allow create: if isStudent() && request.resource.data.studentId == uid()
+        && appealId == request.resource.data.targetType + '_' + request.resource.data.targetId + '_' + uid()
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.targetType in ['ATTENDANCE','POINTS']
+        && validReason(request.resource.data.reason)
+        && request.resource.data.reason.size() <= 500
+        && request.resource.data.serverCreatedAt == request.time
+        && appealWithinDeadline()
+        && existsAfter(docPath('audit_logs', 'appeal_submitted_' + appealId))
+        && getAfter(docPath('audit_logs', 'appeal_submitted_' + appealId)).data.actorId == uid()
+        && getAfter(docPath('audit_logs', 'appeal_submitted_' + appealId)).data.action == 'APPEAL_SUBMITTED'
+        && ((request.resource.data.targetType == 'ATTENDANCE'
+            && exists(attendancePath(request.resource.data.eventId,uid()))
+            && get(attendancePath(request.resource.data.eventId,uid())).data.status == 'REJECTED'
+            && request.resource.data.targetId == request.resource.data.eventId + '_' + uid())
+          || (request.resource.data.targetType == 'POINTS'
+            && exists(pointsPath(request.resource.data.targetId))
+            && get(pointsPath(request.resource.data.targetId)).data.studentId == uid()
+            && get(pointsPath(request.resource.data.targetId)).data.status == 'REVERSED'));
+      allow update: if isAdmin() && resource.data.status == 'PENDING'
+        && changed().hasOnly(['status','decidedBy','decidedAt','decisionReason'])
+        && request.resource.data.status in ['GRANTED','DENIED']
+        && request.resource.data.decidedBy == uid()
+        && validReason(request.resource.data.decisionReason)
+        && existsAfter(docPath('audit_logs', 'appeal_decision_' + appealId))
+        && getAfter(docPath('audit_logs', 'appeal_decision_' + appealId)).data.actorId == uid()
+        && getAfter(docPath('audit_logs', 'appeal_decision_' + appealId)).data.targetId == appealId
+        && existsAfter(docPath('notifications', 'appeal_' + appealId))
+        && getAfter(docPath('notifications', 'appeal_' + appealId)).data.userId == resource.data.studentId
+        && ((resource.data.targetType == 'ATTENDANCE'
+            && existsAfter(attendancePath(resource.data.eventId,resource.data.studentId))
+            && getAfter(attendancePath(resource.data.eventId,resource.data.studentId)).data.status
+              == (request.resource.data.status == 'GRANTED' ? 'VERIFIED' : 'REJECTED'))
+          || (resource.data.targetType == 'POINTS' && request.resource.data.status == 'DENIED')
+          || (resource.data.targetType == 'POINTS' && request.resource.data.status == 'GRANTED'
+            && existsAfter(pointsPath('appeal_' + appealId))
+            && getAfter(pointsPath('appeal_' + appealId)).data.studentId == resource.data.studentId));
+      allow delete: if false;
+    }
+
+    // Admin decisions, corrections and invalidations are append-only, attributable records.
+    match /auditLog/{auditId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.actorId == uid()
+        && request.resource.data.action is string && request.resource.data.targetId is string
+        && request.resource.data.serverCreatedAt == request.time
+        && (auditId != 'event_' + request.resource.data.targetId + '_decision'
+          || request.resource.data.action in ['EVENT_APPROVED','EVENT_REJECTED']);
+      allow update, delete: if false;
+    }
+    match /audit_logs/{auditId} {
+      allow read: if isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.actorId == uid()
+        && request.resource.data.serverCreatedAt == request.time
+        && request.resource.data.action is string
+        && request.resource.data.targetId is string
+        && request.resource.data.reason is string
+        && (isAdmin()
+          || (isClub() && request.resource.data.eventId is string
+            && request.resource.data.action in ['CHECK_IN_MARKED_PRESENT','CHECK_IN_VERIFIED',
+              'CHECK_IN_REJECTED','CHECK_IN_NEEDS_REVIEW','CHECK_IN_APPROVED',
+              'CHECK_IN_TAMPERED','CHECK_IN_FLAGGED','ATTENDANCE_FLAGGED','POINTS_CREDITED','EVENT_CANCELLED']
+            && ownsEvent(request.resource.data.eventId))
+          || (isStudent() && request.resource.data.action == 'APPEAL_SUBMITTED'
+            && request.resource.data.studentId == uid()));
+      allow update, delete: if false;
+    }
+
+    // Users can read only their own in-app notifications; authorized actor creates them atomically.
+    match /notifications/{notificationId} {
+      allow read: if signedIn() && (resource == null || resource.data.userId == uid()
+        || (isClub() && resource.data.eventId is string && ownsEvent(resource.data.eventId)));
+      allow create: if (isAdmin() && request.resource.data.userId is string
+          && request.resource.data.actorId == uid()
+          && request.resource.data.serverCreatedAt == request.time)
+        || (isClub() && request.resource.data.userId is string
+          && request.resource.data.actorId == uid()
+          && request.resource.data.eventId is string
+          && ownsEvent(request.resource.data.eventId)
+          && request.resource.data.serverCreatedAt == request.time);
+      allow update: if signedIn() && resource.data.userId == uid()
+        && changed().hasOnly(['read']) && request.resource.data.read == true;
+      allow delete: if false;
+    }
+
+    match /eventSecrets/{eventId} {
+      allow read: if ownsEvent(eventId) && get(eventPath(eventId)).data.clubId == profile().clubId;
+      allow create: if isClub() && get(eventPath(eventId)).data.clubId == profile().clubId
+        && request.resource.data.clubId == profile().clubId;
+      allow update, delete: if false;
+    }
+    match /codeDisplays/{displayId} {
+      allow read: if isAdmin() || ownsClub(resource.data.clubId);
+      allow create: if ownsClub(request.resource.data.clubId)
+        && request.resource.data.organiserId == uid()
+        && ownsEvent(request.resource.data.eventId);
+      allow update: if ownsClub(resource.data.clubId)
+        && changed().hasOnly(['lastCounter','endedAt']);
+      allow delete: if false;
+    }
+    match /deviceKeys/{userId} {
+      allow read: if signedIn() && (uid() == userId || isAdmin());
+      allow create: if signedIn() && uid() == userId
+        && request.resource.data.keys().hasOnly(['publicKey','keyId','deviceId','createdAt'])
+        && request.resource.data.publicKey is string && request.resource.data.keyId is string;
+      allow update, delete: if false;
+    }
+    match /pointsProcessingAlerts/{alertId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

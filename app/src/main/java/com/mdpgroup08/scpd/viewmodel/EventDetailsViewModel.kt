@@ -12,6 +12,7 @@ import com.mdpgroup08.scpd.data.network.NetworkMonitor
 import com.mdpgroup08.scpd.data.repository.BookingException
 import com.mdpgroup08.scpd.data.repository.BookingRepository
 import com.mdpgroup08.scpd.data.repository.EventRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -258,11 +259,18 @@ class EventDetailsViewModel(
                     BookingException.EventFull -> JUST_FILLED_MESSAGE
                     BookingException.AlreadyBooked -> "You've already booked this event."
                     BookingException.EventNotApproved -> "This event is no longer open for booking."
+                    BookingException.BookingClosed -> "Booking is closed because the two-hour cutoff has passed."
                     BookingException.EventNotFound -> "This event no longer exists."
                     BookingException.NotLoggedIn -> "Please log in again."
                     BookingException.NotBooked -> "Your booking has already changed. Nothing was done."
                     BookingException.NotFull -> "A place has just become free. Tap Book a place."
                     BookingException.AlreadyOnWaitlist -> "You're already on the waitlist."
+                }
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    "Booking was rejected by Firestore security rules. Refresh the event and try an eligible event."
+                } else {
+                    "Couldn't complete that. Check your connection and try again."
                 }
             } catch (e: Exception) {
                 // Shows the real cause in Logcat (filter: EventDetails), e.g. PERMISSION_DENIED from the security rules

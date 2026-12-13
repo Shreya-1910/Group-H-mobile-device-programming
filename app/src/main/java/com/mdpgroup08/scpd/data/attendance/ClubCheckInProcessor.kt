@@ -122,7 +122,7 @@ class ClubCheckInProcessor(
                     checkIn.id, AttendanceStatus.REJECTED, r.reason.message, r.reason.nextStep, null, organiserId, now
                 )
                 if (r.reason == CheckInVerifier.Reason.TAMPERED) {
-                    repository.flagTampered(checkIn.id, checkIn.studentId, organiserId, now)
+                    repository.flagTampered(checkIn.id, checkIn.eventId, checkIn.studentId, organiserId, now)
                 }
             }
             is CheckInVerifier.Result.NeedsReview -> repository.decide(

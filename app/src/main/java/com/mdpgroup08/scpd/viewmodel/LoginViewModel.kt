@@ -47,9 +47,22 @@ class LoginViewModel(
     init {
         // If the user is already signed in, skip the login screen
         viewModelScope.launch {
-            val role = authRepository.currentUserRole()
-            authRepository.currentUserId()?.let { checkInRepository?.onAuthenticated(it, System.currentTimeMillis()) }
-            _uiState.update { it.copy(isCheckingSession = false, signedInRole = role) }
+            val role = try {
+                kotlinx.coroutines.withTimeoutOrNull(10000L) {
+                    authRepository.currentUserRole()?.also {
+                        authRepository.currentUserId()?.let { id ->
+                            checkInRepository?.onAuthenticated(id, System.currentTimeMillis())
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val message = if (role == null && authRepository.currentUserId() != null)
+                "Could not restore your session. Check your connection and sign in again." else null
+            _uiState.update { it.copy(isCheckingSession = false, signedInRole = role, errorMessage = message) }
         }
     }
 
@@ -75,7 +88,9 @@ class LoginViewModel(
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         viewModelScope.launch {
             try {
-                val role = authRepository.signIn(state.email, state.password)
+                val role = kotlinx.coroutines.withTimeoutOrNull(25000L) {
+                    authRepository.signIn(state.email, state.password)
+                } ?: throw SignInException(SignInError.NO_CONNECTION)
                 authRepository.currentUserId()?.let { checkInRepository?.onAuthenticated(it, System.currentTimeMillis()) }
                 _uiState.update { it.copy(isLoading = false, signedInRole = role) }
             } catch (e: SignInException) {

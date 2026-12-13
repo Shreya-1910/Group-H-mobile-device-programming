@@ -9,5 +9,8 @@ data class PointsHistoryItem(
     val points: Int = 0,
     val type: String = "",
     val reason: String = "",
-    val timestamp: Long = 0L
+    val timestamp: Long = 0L,
+    val reversesEntryId: String? = null,
+    val relatedEntryId: String? = null,
+    val actorId: String? = null
 )

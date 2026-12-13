@@ -17,6 +17,7 @@ import com.mdpgroup08.scpd.data.repository.CheckInNotAllowedException
 import com.mdpgroup08.scpd.data.repository.CheckInNotLoadedException
 import com.mdpgroup08.scpd.data.repository.CodeDisplay
 import com.mdpgroup08.scpd.data.repository.EventRepository
+import com.mdpgroup08.scpd.data.repository.PointsRepository
 import com.mdpgroup08.scpd.data.repository.ReviewNeedsConnectionException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,8 @@ data class AttendanceRow(
     val studentId: String,
     val name: String,
     /** null = booked but not checked in yet. */
-    val checkIn: Attendance?
+    val checkIn: Attendance?,
+    val pointsStatus: String? = null
 )
 
 data class AttendanceUiState(
@@ -63,12 +65,16 @@ data class AttendanceUiState(
     val notYetCount: Int = 0,
     /** Points each Verified student gets for this event. */
     val pointsEach: Int = 0,
+    val pointsLedgerStatusByStudent: Map<String, String> = emptyMap(),
     /** EX1/EX4: until when late (offline) check-ins can still arrive: event end + 72 h. */
     val syncDeadline: Long = 0L,
     val stillSyncing: Boolean = false,
     val lastUpdated: Long = 0L,
     /** EX3: offline, the last loaded list is shown read-only. */
-    val isOnline: Boolean = true
+    val isOnline: Boolean = true,
+    val flagging: AttendanceRow? = null,
+    val flagNote: String = "",
+    val flagError: String? = null
 )
 
 /**
@@ -81,6 +87,7 @@ class AttendanceViewModel(
     private val attendanceRepository: AttendanceRepository,
     private val authRepository: AuthRepository,
     private val networkMonitor: NetworkMonitor,
+    private val pointsRepository: PointsRepository,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
 
@@ -121,20 +128,37 @@ class AttendanceViewModel(
                 _uiState.update { it.copy(title = e.title) }
 
                 val processor = ClubCheckInProcessor(attendanceRepository, clock)
+                val attempted = mutableSetOf<String>()
                 jobs = listOf(
                     launch { try { processor.run(e, secret, organiserId) } catch (ex: Exception) { } },
                     launch {
                         combine(
                             attendanceRepository.observeEventCheckIns(e.id, e.clubId),
-                            attendanceRepository.observeDisplays(e.id, e.clubId)
-                        ) { c, d -> c to d }
+                            attendanceRepository.observeDisplays(e.id, e.clubId),
+                            pointsRepository.observeEventLedgerStatus(e.id)
+                        ) { c, d, ledger -> Triple(c, d, ledger) }
                             .catch {
                                 _uiState.update {
                                     it.copy(isLoading = false, errorMessage = "Couldn't load attendance. Check your connection and try again.")
                                 }
                             }
-                            .collect { (checkIns, displays) ->
-                            show(checkIns, displays, booked, e)
+                            .collect { (checkIns, displays, ledger) ->
+                                show(checkIns, displays, booked, e, ledger)
+                                // Wait for a committed VERIFIED snapshot, including automatic decisions.
+                                if (e.status == EventStatus.APPROVED && e.endTime in 1..clock()) {
+                                    for (record in checkIns) {
+                                        if (record.status != AttendanceStatus.VERIFIED ||
+                                            record.studentId in ledger || !attempted.add(record.studentId)) continue
+                                        try {
+                                            pointsRepository.processEligibleAttendance(e.id, record.studentId)
+                                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                            throw cancel
+                                        } catch (_: Exception) {
+                                            attempted.remove(record.studentId)
+                                            _uiState.update { it.copy(message = "Points pending. Background processing will retry.") }
+                                        }
+                                    }
+                                }
                         }
                     }
                 )
@@ -150,13 +174,13 @@ class AttendanceViewModel(
         }
     }
 
-    private suspend fun show(checkIns: List<Attendance>, displays: List<CodeDisplay>, booked: List<String>, e: Event) {
+    private suspend fun show(checkIns: List<Attendance>, displays: List<CodeDisplay>, booked: List<String>, e: Event, ledger: Map<String, String>) {
         val byStudent = checkIns.associateBy { it.studentId }
         val notYet = booked.filter { it !in byStudent }
         for (id in notYet) if (id !in names) names[id] = attendanceRepository.studentName(id)
 
-        val rows = checkIns.map { AttendanceRow(it.studentId, it.studentName.ifBlank { "Student" }, it) } +
-            notYet.map { AttendanceRow(it, names[it] ?: "Student", null) }
+        val rows = checkIns.map { AttendanceRow(it.studentId, it.studentName.ifBlank { "Student" }, it, ledger[it.studentId]) } +
+            notYet.map { AttendanceRow(it, names[it] ?: "Student", null, ledger[it]) }
         val now = clock()
         val deadline = com.mdpgroup08.scpd.data.attendance.CheckInWindow.syncDeadline(e.endTime)
 
@@ -173,6 +197,7 @@ class AttendanceViewModel(
                 rejectedCount = checkIns.count { c -> c.status == AttendanceStatus.REJECTED },
                 notYetCount = notYet.size,
                 pointsEach = e.approvedPoints ?: 0,
+                pointsLedgerStatusByStudent = ledger,
                 syncDeadline = deadline,
                 stillSyncing = now < deadline,
                 lastUpdated = now
@@ -199,6 +224,43 @@ class AttendanceViewModel(
 
     fun cancelMarking() {
         _uiState.update { it.copy(marking = null, markReason = "", markError = null) }
+    }
+
+    fun startFlagging(row: AttendanceRow) {
+        if (row.checkIn?.status != AttendanceStatus.VERIFIED) return
+        _uiState.update { it.copy(flagging = row, flagNote = "", flagError = null) }
+    }
+
+    fun onFlagNoteChange(value: String) {
+        _uiState.update { it.copy(flagNote = value.take(500), flagError = null) }
+    }
+
+    fun cancelFlagging() {
+        _uiState.update { it.copy(flagging = null, flagNote = "", flagError = null) }
+    }
+
+    fun confirmFlag() {
+        val state = _uiState.value
+        val row = state.flagging ?: return
+        val note = state.flagNote.trim()
+        if (note.length < 3) {
+            _uiState.update { it.copy(flagError = "A note is required (at least 3 characters).") }
+            return
+        }
+        if (!state.isOnline) {
+            _uiState.update { it.copy(flagError = "Connect to the internet to flag attendance.") }
+            return
+        }
+        val e = event ?: return
+        _uiState.update { it.copy(isSaving = true, flagError = null) }
+        viewModelScope.launch {
+            try {
+                attendanceRepository.flagAttendance(e.id, row.studentId, note, e.clubId, organiserId)
+                _uiState.update { it.copy(isSaving = false, flagging = null, flagNote = "", message = "Attendance sent to s-CPD admin for review") }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(isSaving = false, flagError = ex.message ?: "Couldn't save the flag. Try again.") }
+            }
+        }
     }
 
     /** R3-S6: a reason is required, and the change is written to the audit log. */

@@ -1,3 +1,4 @@
+
 package com.mdpgroup08.scpd.viewmodel
 
 import androidx.lifecycle.ViewModelProvider
@@ -124,7 +125,9 @@ object AppViewModelProvider {
                 c.eventRepository,
                 c.reminderScheduler,
                 placeChecker = c.waitlistPlaceChecker,
-                startBackgroundChecks = { c.startWaitlistPlaceChecks() }
+                startBackgroundChecks = {
+                    c.startWaitlistPlaceChecks()
+                }
             )
         }
 
@@ -182,7 +185,7 @@ object AppViewModelProvider {
             )
         }
 
-        // ---- Secure check-in (R3, R4) ----
+        // Secure check-in (R3, R4)
         initializer {
             val c = scpdApplication().container
 
@@ -212,7 +215,8 @@ object AppViewModelProvider {
                 c.eventRepository,
                 c.attendanceRepository,
                 c.authRepository,
-                c.networkMonitor
+                c.networkMonitor,
+                c.pointsRepository
             )
         }
 
@@ -225,7 +229,9 @@ object AppViewModelProvider {
                 c.attendanceRepository,
                 c.authRepository,
                 c.networkMonitor,
-                deviceId = { c.deviceHelper.getDeviceId() },
+                deviceId = {
+                    c.deviceHelper.getDeviceId()
+                },
                 checkInRepository = c.checkInRepository,
                 appContext = scpdApplication().applicationContext,
                 claimRepository = c.checkInClaimRepository

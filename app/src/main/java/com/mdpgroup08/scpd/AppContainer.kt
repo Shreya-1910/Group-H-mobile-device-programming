@@ -1,9 +1,12 @@
+
 package com.mdpgroup08.scpd
 
 import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.mdpgroup08.scpd.data.local.AppDatabase
+import com.mdpgroup08.scpd.data.local.LocalR5PointsRepository
+import com.mdpgroup08.scpd.data.local.PointsProcessingScheduler
 import com.mdpgroup08.scpd.data.network.AndroidNetworkMonitor
 import com.mdpgroup08.scpd.data.network.NetworkMonitor
 import com.mdpgroup08.scpd.data.repository.AdminRepository
@@ -25,7 +28,6 @@ import com.mdpgroup08.scpd.data.repository.NotificationRepository
 import com.mdpgroup08.scpd.data.repository.CheckInClaimRepository
 import com.mdpgroup08.scpd.data.repository.AppealRepository
 import com.mdpgroup08.scpd.data.repository.FirebaseAppealRepository
-import com.google.firebase.functions.FirebaseFunctions
 import com.mdpgroup08.scpd.reminders.NotificationPlaceAnnouncer
 import com.mdpgroup08.scpd.reminders.ReminderScheduler
 import com.mdpgroup08.scpd.reminders.SharedPrefsToldStore
@@ -56,7 +58,13 @@ class AppContainer(context: Context) {
     }
 
     val authRepository: AuthRepository by lazy {
-        FirebaseAuthRepository(auth, firestore, keystoreHelper, deviceHelper, context.getSharedPreferences("auth_prefs", Context.MODE_PRIVATE))
+        FirebaseAuthRepository(
+            auth,
+            firestore,
+            keystoreHelper,
+            deviceHelper,
+            context.getSharedPreferences("auth_prefs", Context.MODE_PRIVATE)
+        )
     }
 
     val eventRepository: EventRepository by lazy {
@@ -66,7 +74,8 @@ class AppContainer(context: Context) {
     val bookingRepository: BookingRepository by lazy {
         FirebaseBookingRepository(firestore, auth) {
             context.getSharedPreferences(
-                CheckInRepository.SESSION_PREFS, Context.MODE_PRIVATE
+                CheckInRepository.SESSION_PREFS,
+                Context.MODE_PRIVATE
             ).getString(CheckInRepository.LAST_ACCOUNT, null)
         }
     }
@@ -75,17 +84,32 @@ class AppContainer(context: Context) {
         FirebaseAdminRepository(firestore)
     }
 
-    val pointsRepository: PointsRepository by lazy { FirebasePointsRepository(firestore, context) }
-
-    val notificationRepository: NotificationRepository by lazy { FirebaseNotificationRepository(firestore) }
-
-    val checkInClaimRepository: CheckInClaimRepository by lazy { CheckInClaimRepository() }
-
-    val appealRepository: AppealRepository by lazy {
-        FirebaseAppealRepository(firestore, FirebaseFunctions.getInstance("asia-southeast1"), pendingAppealDao)
+    // Existing Firebase points repository — kept unchanged.
+    val pointsRepository: PointsRepository by lazy {
+        FirebasePointsRepository(firestore, context, localR5PointsRepository)
     }
 
-    // Secure check-in: event secrets, session log, check-ins (R3, R4)
+    // New local Room repository for R5 points demonstration.
+    val localR5PointsRepository: LocalR5PointsRepository by lazy {
+        LocalR5PointsRepository(localR5PointsDao)
+    }
+
+    val notificationRepository: NotificationRepository by lazy {
+        FirebaseNotificationRepository(firestore)
+    }
+
+    val checkInClaimRepository: CheckInClaimRepository by lazy {
+        CheckInClaimRepository()
+    }
+
+    val appealRepository: AppealRepository by lazy {
+        FirebaseAppealRepository(
+            firestore,
+            pendingAppealDao
+        )
+    }
+
+    // Existing Firebase attendance repository — kept unchanged.
     val attendanceRepository: AttendanceRepository by lazy {
         FirebaseAttendanceRepository(firestore)
     }
@@ -94,19 +118,26 @@ class AppContainer(context: Context) {
         AndroidNetworkMonitor(context)
     }
 
-    // Local Room database
+    // Local Room database.
     val appDatabase: AppDatabase by lazy {
         AppDatabase.get(context)
     }
 
-    // Local check-in DAO
+    // Existing local check-in DAO.
     val checkInDao by lazy {
         appDatabase.checkInDao()
     }
 
-    val pendingAppealDao by lazy { appDatabase.pendingAppealDao() }
+    val pendingAppealDao by lazy {
+        appDatabase.pendingAppealDao()
+    }
 
-    // Repository for saving and retrieving offline check-ins
+    // New local R5 points DAO.
+    val localR5PointsDao by lazy {
+        appDatabase.localR5PointsDao()
+    }
+
+    // Repository for saving and retrieving offline check-ins.
     val checkInRepository: CheckInRepository by lazy {
         CheckInRepository(
             dao = checkInDao,
@@ -119,13 +150,22 @@ class AppContainer(context: Context) {
         WorkManagerReminderScheduler(context)
     }
 
-    // R2-S5 AC2: "You got a place" when a student is booked from the waitlist
+    // R2-S5 AC2: "You got a place" when a student is booked from the waitlist.
     val waitlistPlaceChecker: WaitlistPlaceChecker by lazy {
-        WaitlistPlaceChecker(SharedPrefsToldStore(context), NotificationPlaceAnnouncer(context))
+        WaitlistPlaceChecker(
+            SharedPrefsToldStore(context),
+            NotificationPlaceAnnouncer(context)
+        )
     }
 
-    /** Starts the 15-minute background check for places from the waitlist. Safe to call more than once. */
+    /**
+     * Starts the 15-minute background check for places from the waitlist.
+     * Safe to call more than once.
+     */
     fun startWaitlistPlaceChecks() = WaitlistPlaceWorker.start(appContext)
+
+    /** Starts the connected client processor for ended verified events. */
+    fun startPointsProcessingChecks() = PointsProcessingScheduler.start(appContext)
 
     private val appContext: Context = context.applicationContext
 }

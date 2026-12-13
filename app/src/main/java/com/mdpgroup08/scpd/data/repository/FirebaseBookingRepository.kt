@@ -45,6 +45,7 @@ class FirebaseBookingRepository(
                 val existing = tx.get(myRef).toObject(Booking::class.java)
 
                 if (event.status != EventStatus.APPROVED) throw BookingException.EventNotApproved
+                if (System.currentTimeMillis() >= event.startTime - 2 * 60 * 60 * 1000L) throw BookingException.BookingClosed
                 // A cancelled booking can be booked again; only a confirmed one blocks it
                 if (existing?.status == BookingStatus.CONFIRMED) throw BookingException.AlreadyBooked
                 if (event.bookedCount >= event.capacity) throw BookingException.EventFull
@@ -81,6 +82,7 @@ class FirebaseBookingRepository(
                 // 2. Check everything, so a failure changes nothing
                 if (fromBooking?.status != BookingStatus.CONFIRMED) throw BookingException.NotBooked
                 if (toEvent.status != EventStatus.APPROVED) throw BookingException.EventNotApproved
+                if (System.currentTimeMillis() >= toEvent.startTime - 2 * 60 * 60 * 1000L) throw BookingException.BookingClosed
                 if (toBooking?.status == BookingStatus.CONFIRMED) throw BookingException.AlreadyBooked
                 if (toEvent.bookedCount >= toEvent.capacity) throw BookingException.EventFull
 
@@ -110,6 +112,7 @@ class FirebaseBookingRepository(
                 val next = nextInLine(event)
 
                 if (mine?.status != BookingStatus.CONFIRMED) throw BookingException.NotBooked
+                if (System.currentTimeMillis() >= event.startTime - 2 * 60 * 60 * 1000L) throw BookingException.BookingClosed
 
                 tx.update(myRef, cancelledFields())
                 releasePlace(tx, eventRef, eventId, next)
@@ -130,6 +133,7 @@ class FirebaseBookingRepository(
                 val mine = tx.get(myRef).toObject(Booking::class.java)
 
                 if (event.status != EventStatus.APPROVED) throw BookingException.EventNotApproved
+                if (System.currentTimeMillis() >= event.startTime - 2 * 60 * 60 * 1000L) throw BookingException.BookingClosed
                 if (mine?.status == BookingStatus.CONFIRMED) throw BookingException.AlreadyBooked
                 if (uid in event.waitlist) throw BookingException.AlreadyOnWaitlist
                 if (event.bookedCount < event.capacity) throw BookingException.NotFull

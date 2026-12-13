@@ -16,6 +16,8 @@ object ReviewRules {
     }
 
     private val clubCanDecide = setOf(
+        "Missing check-in claim",
+        "Missing check-in claim; no confirmed booking",
         CheckInVerifier.Reason.NO_BOOKING.message,
         CheckInVerifier.Reason.NOT_IN_SESSION_LOG.message
     )
