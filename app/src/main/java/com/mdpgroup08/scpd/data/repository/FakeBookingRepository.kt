@@ -84,7 +84,7 @@ class FakeBookingRepository(
     override fun getMyBookings(): Flow<List<Booking>> = store.map { all ->
         all.values.filter {
             it.studentId == currentUserId &&
-                (it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.NO_SHOW)
+                    (it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.NO_SHOW)
         }
     }
 

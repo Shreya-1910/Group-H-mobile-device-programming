@@ -194,7 +194,7 @@ async function deliverPush(
     .get();
 
   const tokens =
-    retryTokens || user.get("notificationTokens") || [];
+    process.env.FUNCTIONS_EMULATOR === 'true' ? [] : (retryTokens || user.get("notificationTokens") || []);
 
   const nextAttempts = attempts + 1;
   const now = Date.now();
@@ -417,18 +417,24 @@ async function createCredit(checkIn) {
       creditSnap,
       delayedAlertSnap,
       invalidAlertSnap,
+      flagSnap,
     ] = await Promise.all([
       tx.get(eventRef),
       tx.get(checkInRef),
       tx.get(creditRef),
       tx.get(delayedAlertRef),
       tx.get(invalidAlertRef),
+      tx.get(db.collection('attendanceFlags').doc(creditId)),
     ]);
 
     if (
       !eventSnap.exists ||
       !checkInSnap.exists ||
       checkInSnap.get("status") !== "VERIFIED" ||
+      flagSnap.get("status") === "PENDING" ||
+      checkInSnap.get("clubId") !== eventSnap.get("clubId") ||
+      checkInSnap.get("studentId") !== checkIn.studentId ||
+      checkInSnap.get("eventId") !== checkIn.eventId ||
       creditSnap.exists
     ) {
       return;
@@ -464,7 +470,13 @@ async function createCredit(checkIn) {
       return;
     }
 
+    tx.create(db.collection("auditLog").doc("credit_" + creditId), {
+      actorId: "system", action: "POINTS_CREDITED", targetId: creditId,
+      eventId: checkIn.eventId, studentId: checkIn.studentId, points,
+      reason: "Verified attendance", timestamp: now, serverCreatedAt: FieldValue.serverTimestamp(),
+    });
     tx.create(creditRef, {
+      source: "ATTENDANCE", actorId: "system", serverCreatedAt: FieldValue.serverTimestamp(),
       studentId: checkIn.studentId,
       eventId: checkIn.eventId,
       eventTitle: event.title || "Event",
@@ -503,7 +515,7 @@ async function createCredit(checkIn) {
 
 exports.processVerifiedAttendance = onSchedule(
   {
-    schedule: "every 60 minutes",
+    schedule: "every 15 minutes",
     region: REGION,
     timeZone: "Asia/Singapore",
   },
@@ -2036,7 +2048,7 @@ exports.submitMissingCheckInClaim = onCall(
 
     if (
       !user.exists ||
-      user.get("role") !== "STUDENT"
+      !["STUDENT", "Student"].includes(user.get("role"))
     ) {
       throw new HttpsError(
         "permission-denied",

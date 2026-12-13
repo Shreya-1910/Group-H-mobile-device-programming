@@ -3,7 +3,8 @@ package com.mdpgroup08.scpd.data.model
 import com.google.firebase.firestore.DocumentSnapshot
 
 /**
- * Immutable audit entry written whenever an admin action or security event occurs (R6-S6).
+ * Immutable audit entry written whenever an admin action
+ * or security event occurs (R6-S6).
  */
 data class AuditEntry(
     val id: String = "",

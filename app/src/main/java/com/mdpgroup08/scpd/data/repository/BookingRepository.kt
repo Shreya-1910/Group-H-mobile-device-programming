@@ -7,6 +7,7 @@ sealed class BookingException(message: String) : Exception(message) {
     object NotLoggedIn : BookingException("Not logged in")
     object EventNotFound : BookingException("Event not found")
     object EventNotApproved : BookingException("Event is not open for booking")
+    object BookingClosed : BookingException("Booking is closed for this event")
     object EventFull : BookingException("Event is full")
     object AlreadyBooked : BookingException("You already booked this event")
     /** Swap or cancel was asked for, but the student no longer has that booking. */

@@ -4,13 +4,15 @@ package com.mdpgroup08.scpd.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mdpgroup08.scpd.data.model.Appeal
+import com.mdpgroup08.scpd.data.model.Attendance
+import com.mdpgroup08.scpd.data.model.OrganiserFlagAlert
 import com.mdpgroup08.scpd.data.model.AuditEntry
 import com.mdpgroup08.scpd.data.model.PointsHistoryItem
 import com.mdpgroup08.scpd.data.model.User
 import com.mdpgroup08.scpd.data.repository.AdminRepository
 import com.mdpgroup08.scpd.data.repository.AppealRepository
-import com.mdpgroup08.scpd.data.repository.AttendanceRepository
 import com.mdpgroup08.scpd.data.repository.AuthRepository
+import com.mdpgroup08.scpd.data.repository.AttendanceRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +24,9 @@ data class AdminUiState(
     val appeals: List<Appeal> = emptyList(),
     val appealDecisionNotes: Map<String, String> = emptyMap(),
     val flaggedAccounts: List<User> = emptyList(),
+    val attendanceFlags: List<Attendance> = emptyList(),
+    val organiserFlagAlerts: List<OrganiserFlagAlert> = emptyList(),
+    val attendanceFlagReasons: Map<String, String> = emptyMap(),
 
     // R5-S16: points and appeal history search.
     val pointsHistoryQuery: String = "",
@@ -80,6 +85,38 @@ class AdminViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            attendanceRepository.observePendingAttendanceFlags().collect { flags ->
+                _uiState.update { it.copy(attendanceFlags = flags) }
+            }
+        }
+        viewModelScope.launch {
+            attendanceRepository.observeOrganiserFlagAlerts().collect { alerts ->
+                _uiState.update { it.copy(organiserFlagAlerts = alerts) }
+            }
+        }
+    }
+
+    fun onAttendanceFlagReasonChange(flagId: String, value: String) {
+        _uiState.update { it.copy(attendanceFlagReasons = it.attendanceFlagReasons + (flagId to value.take(500))) }
+    }
+
+    fun decideAttendanceFlag(flag: Attendance, approve: Boolean) {
+        val reason = _uiState.value.attendanceFlagReasons[flag.id].orEmpty().trim()
+        if (reason.length < 3) {
+            _uiState.update { it.copy(errorMessage = "Enter a review reason of at least 3 characters.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val adminId = authRepository.currentUserId().orEmpty()
+                require(adminId.isNotBlank()) { "Sign in as an administrator." }
+                attendanceRepository.decideAttendanceFlag(flag.eventId, flag.studentId, approve, reason, adminId)
+                _uiState.update { it.copy(errorMessage = null, statusMessage = if (approve) "Attendance cleared" else "Attendance invalidated") }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = e.message ?: "Couldn't save the attendance decision.") }
+            }
+        }
     }
 
     // R5-S16: Update the student ID or event ID search query.
@@ -94,7 +131,7 @@ class AdminViewModel(
         }
     }
 
-    // R5-S16: Search credits, reversals, appeal submissions and decisions.
+    // R5-S16: Search local Room history and existing Firebase history.
     fun searchPointsHistory() {
         val query = _uiState.value.pointsHistoryQuery.trim()
 
@@ -123,6 +160,7 @@ class AdminViewModel(
 
             try {
                 val results = adminRepository.searchPointsHistory(query)
+                    .sortedByDescending { it.timestamp }
 
                 _uiState.update {
                     it.copy(
@@ -189,19 +227,30 @@ class AdminViewModel(
     }
 
     fun onNewRoleChange(value: String) {
-        _uiState.update { it.copy(newRoleInput = value.uppercase(), errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                newRoleInput = value.uppercase(),
+                errorMessage = null
+            )
+        }
     }
 
     fun onCreateClubEmailChange(value: String) {
-        _uiState.update { it.copy(createClubEmail = value, errorMessage = null) }
+        _uiState.update {
+            it.copy(createClubEmail = value, errorMessage = null)
+        }
     }
 
     fun onCreateClubPasswordChange(value: String) {
-        _uiState.update { it.copy(createClubPassword = value, errorMessage = null) }
+        _uiState.update {
+            it.copy(createClubPassword = value, errorMessage = null)
+        }
     }
 
     fun onCreateClubIdChange(value: String) {
-        _uiState.update { it.copy(createClubId = value, errorMessage = null) }
+        _uiState.update {
+            it.copy(createClubId = value, errorMessage = null)
+        }
     }
 
     fun onAppealDecisionReason(id: String, value: String) {
@@ -275,7 +324,7 @@ class AdminViewModel(
         }
     }
 
-    // R5-S15: Invalidate attendance and reverse credited points.
+    // R5-S15: invalidate attendance and append reversals in shared Firestore.
     fun invalidateAttendance(
         eventId: String,
         studentId: String,
@@ -310,15 +359,6 @@ class AdminViewModel(
             return
         }
 
-        if (!networkIsAvailableForInvalidation()) {
-            _uiState.update {
-                it.copy(
-                    errorMessage = "An internet connection is required to invalidate attendance."
-                )
-            }
-            return
-        }
-
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -338,7 +378,7 @@ class AdminViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        statusMessage = "Attendance record invalidated. Any credited points have been reversed and the student notified.",
+                        statusMessage = "Attendance invalidated in the shared record; any credited points were reversed.",
                         attendanceStudentId = ""
                     )
                 }
@@ -347,15 +387,12 @@ class AdminViewModel(
                     it.copy(
                         isLoading = false,
                         errorMessage = e.message
-                            ?: "Could not invalidate the attendance record. Please try again."
+                            ?: "Could not invalidate the attendance record."
                     )
                 }
             }
         }
     }
-
-    // The callable itself also requires a live connection.
-    private fun networkIsAvailableForInvalidation(): Boolean = true
 
     fun verify2Fa() {
         val passcode = _uiState.value.passcode2Fa.trim()
@@ -462,8 +499,11 @@ class AdminViewModel(
 
     fun changeUserRole() {
         val newRole = _uiState.value.newRoleInput.trim()
+
         if (newRole !in listOf("STUDENT", "CLUB", "ADMIN")) {
-            _uiState.update { it.copy(errorMessage = "Role must be STUDENT, CLUB, or ADMIN") }
+            _uiState.update {
+                it.copy(errorMessage = "Role must be STUDENT, CLUB, or ADMIN")
+            }
             return
         }
 
@@ -483,20 +523,33 @@ class AdminViewModel(
         val email = _uiState.value.createClubEmail.trim()
         val password = _uiState.value.createClubPassword.trim()
         val clubId = _uiState.value.createClubId.trim()
-        
+
         if (email.isBlank() || password.isBlank() || clubId.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Email, password, and club ID are required.") }
-            return
-        }
-        
-        // Temporarily use targetId field constraints to check reason 
-        val reason = _uiState.value.reason.trim()
-        if (reason.length < 3) {
-            _uiState.update { it.copy(errorMessage = "Reason must be at least 3 characters.") }
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Email, password, and club ID are required."
+                )
+            }
             return
         }
 
-        _uiState.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
+        val reason = _uiState.value.reason.trim()
+
+        if (reason.length < 3) {
+            _uiState.update {
+                it.copy(errorMessage = "Reason must be at least 3 characters.")
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                isLoading = true,
+                errorMessage = null,
+                statusMessage = null
+            )
+        }
+
         viewModelScope.launch {
             try {
                 val adminUser = authRepository.currentUser()
@@ -511,6 +564,7 @@ class AdminViewModel(
                     reason = reason,
                     verified2Step = _uiState.value.is2FaVerified
                 )
+
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -518,14 +572,15 @@ class AdminViewModel(
                         createClubEmail = "",
                         createClubPassword = "",
                         createClubId = "",
-                        reason = "" // clear reason
+                        reason = ""
                     )
                 }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = e.message ?: "Failed to create club account"
+                        errorMessage = e.message
+                            ?: "Failed to create club account"
                     )
                 }
             }

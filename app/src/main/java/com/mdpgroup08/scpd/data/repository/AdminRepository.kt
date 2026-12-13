@@ -1,4 +1,3 @@
-
 package com.mdpgroup08.scpd.data.repository
 
 import com.google.firebase.firestore.FirebaseFirestore
@@ -614,9 +613,31 @@ class FirebaseAdminRepository(
                     points = entry.points,
                     type = entry.status,
                     reason = entry.reason,
-                    timestamp = entry.createdAt
+                    timestamp = entry.serverCreatedAt?.toDate()?.time ?: entry.createdAt,
+                    reversesEntryId = entry.reversesEntryId,
+                    relatedEntryId = entry.relatedEntryId,
+                    actorId = entry.actorId
                 )
             )
+        }
+
+        val corrections = firestore.collection("pointsCorrections")
+            .whereEqualTo("eventId", searchValue)
+            .get().await()
+        corrections.documents.forEach { doc ->
+            history.add(PointsHistoryItem(
+                id = doc.id,
+                studentId = "",
+                eventId = searchValue,
+                eventTitle = doc.getString("eventTitle").orEmpty().ifBlank { searchValue },
+                points = doc.getLong("newPoints")?.toInt() ?: 0,
+                type = "POINTS_CORRECTED",
+                reason = "${doc.getLong("previousPoints") ?: "?"} → ${doc.getLong("newPoints") ?: "?"}: ${doc.getString("reason").orEmpty()}",
+                timestamp = doc.getTimestamp("serverCreatedAt")?.toDate()?.time
+                    ?: doc.getLong("createdAt") ?: 0L,
+                relatedEntryId = doc.id,
+                actorId = doc.getString("actorId")
+            ))
         }
 
         val studentAppeals = firestore.collection("appeals")

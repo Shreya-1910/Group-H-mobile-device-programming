@@ -8,6 +8,7 @@ import com.mdpgroup08.scpd.data.model.EventStatus
 import com.mdpgroup08.scpd.data.network.NetworkMonitor
 import com.mdpgroup08.scpd.data.repository.AuthRepository
 import com.mdpgroup08.scpd.data.repository.EventRepository
+import com.mdpgroup08.scpd.data.repository.AdminRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,7 +45,7 @@ class ApprovalQueueViewModel(
     private val eventRepository: EventRepository,
     private val authRepository: AuthRepository,
     private val networkMonitor: NetworkMonitor,
-    private val adminRepository: com.mdpgroup08.scpd.data.repository.AdminRepository? = null
+    private val adminRepository: AdminRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ApprovalQueueUiState())
@@ -53,7 +54,9 @@ class ApprovalQueueViewModel(
     init {
         viewModelScope.launch {
             networkMonitor.isOnline.collect { online ->
-                _uiState.update { it.copy(isOffline = !online) }
+                _uiState.update {
+                    it.copy(isOffline = !online)
+                }
             }
         }
 
@@ -61,7 +64,9 @@ class ApprovalQueueViewModel(
         viewModelScope.launch {
             eventRepository.getPendingEvents()
                 .catch {
-                    _uiState.update { it.copy(isLoading = false) }
+                    _uiState.update {
+                        it.copy(isLoading = false)
+                    }
                 }
                 .collect { events ->
                     val now = System.currentTimeMillis()
@@ -74,10 +79,14 @@ class ApprovalQueueViewModel(
                                 it.startTime <= now
                     }
 
-                    expired.forEach { expireQuietly(it.id) }
+                    expired.forEach {
+                        expireQuietly(it.id)
+                    }
 
                     val sorted = activePending
-                        .filter { it.status == EventStatus.PENDING }
+                        .filter {
+                            it.status == EventStatus.PENDING
+                        }
                         .sortedWith(
                             compareByDescending<Event> { event ->
                                 val due = ReviewDeadline.dueDate(
@@ -85,7 +94,9 @@ class ApprovalQueueViewModel(
                                     zone
                                 )
                                 today.isAfter(due)
-                            }.thenBy { it.submittedAt ?: it.createdAt }
+                            }.thenBy {
+                                it.submittedAt ?: it.createdAt
+                            }
                         )
 
                     _uiState.update {
@@ -97,7 +108,7 @@ class ApprovalQueueViewModel(
                 }
         }
 
-        // S14: Observe approved events that have not started yet.
+        // Observe approved events that have not started yet.
         viewModelScope.launch {
             eventRepository.getApprovedUpcomingEvents()
                 .catch { error ->
@@ -116,7 +127,9 @@ class ApprovalQueueViewModel(
                             it.status == EventStatus.APPROVED &&
                                     it.startTime > now
                         }
-                        .sortedBy { it.startTime }
+                        .sortedBy {
+                            it.startTime
+                        }
 
                     _uiState.update {
                         it.copy(approvedUpcomingEvents = upcoming)
@@ -163,9 +176,7 @@ class ApprovalQueueViewModel(
         }
     }
 
-
-    //  approval functionality
-
+    // Approval functionality
 
     fun openApproveDialog(event: Event) {
         _uiState.update {
@@ -180,24 +191,34 @@ class ApprovalQueueViewModel(
 
     fun onApprovedPointsChange(value: String) =
         _uiState.update {
-            it.copy(approvedPointsInput = value, approveError = null)
+            it.copy(
+                approvedPointsInput = value,
+                approveError = null
+            )
         }
 
     fun onApproveReasonChange(value: String) =
         _uiState.update {
-            it.copy(approveReasonInput = value, approveError = null)
+            it.copy(
+                approveReasonInput = value,
+                approveError = null
+            )
         }
 
     fun dismissApproveDialog() =
         _uiState.update {
-            it.copy(selectedEventForApprove = null, approveError = null)
+            it.copy(
+                selectedEventForApprove = null,
+                approveError = null
+            )
         }
 
     fun confirmApprove() {
         val state = _uiState.value
         val event = state.selectedEventForApprove ?: return
 
-        if (event.startTime > 0 &&
+        if (
+            event.startTime > 0 &&
             event.startTime <= System.currentTimeMillis()
         ) {
             _uiState.update {
@@ -227,7 +248,10 @@ class ApprovalQueueViewModel(
         }
 
         _uiState.update {
-            it.copy(isSaving = true, approveError = null)
+            it.copy(
+                isSaving = true,
+                approveError = null
+            )
         }
 
         viewModelScope.launch {
@@ -238,7 +262,9 @@ class ApprovalQueueViewModel(
                 eventRepository.approve(
                     eventId = event.id,
                     approvedPoints = points,
-                    note = state.approveReasonInput.ifBlank { "Approved" },
+                    note = state.approveReasonInput.ifBlank {
+                        "Approved"
+                    },
                     adminId = adminUid
                 )
 
@@ -261,9 +287,7 @@ class ApprovalQueueViewModel(
         }
     }
 
-
-    //  rejection functionality
-
+    // Rejection functionality
 
     fun openRejectDialog(event: Event) {
         _uiState.update {
@@ -277,12 +301,18 @@ class ApprovalQueueViewModel(
 
     fun onRejectReasonChange(value: String) =
         _uiState.update {
-            it.copy(rejectReasonInput = value, rejectError = null)
+            it.copy(
+                rejectReasonInput = value,
+                rejectError = null
+            )
         }
 
     fun dismissRejectDialog() =
         _uiState.update {
-            it.copy(selectedEventForReject = null, rejectError = null)
+            it.copy(
+                selectedEventForReject = null,
+                rejectError = null
+            )
         }
 
     fun confirmReject() {
@@ -298,7 +328,10 @@ class ApprovalQueueViewModel(
         }
 
         _uiState.update {
-            it.copy(isSaving = true, rejectError = null)
+            it.copy(
+                isSaving = true,
+                rejectError = null
+            )
         }
 
         viewModelScope.launch {
@@ -331,10 +364,11 @@ class ApprovalQueueViewModel(
         }
     }
 
-    // R5-S14: Correct approved event points before event starts
+    // R5-S14: Correct approved event points before event starts.
 
     fun openCorrectionDialog(event: Event) {
-        if (event.status != EventStatus.APPROVED ||
+        if (
+            event.status != EventStatus.APPROVED ||
             event.startTime <= System.currentTimeMillis()
         ) {
             _uiState.update {
@@ -348,8 +382,9 @@ class ApprovalQueueViewModel(
         _uiState.update {
             it.copy(
                 selectedEventForCorrection = event,
-                correctedPointsInput = (event.approvedPoints
-                    ?: event.requestedPoints).toString(),
+                correctedPointsInput = (
+                        event.approvedPoints ?: event.requestedPoints
+                        ).toString(),
                 correctionReasonInput = "",
                 correctionError = null,
                 statusMessage = null
@@ -387,16 +422,8 @@ class ApprovalQueueViewModel(
 
         if (state.isSaving) return
 
-        if (state.isOffline) {
-            _uiState.update {
-                it.copy(
-                    correctionError = "An internet connection is required to correct event points."
-                )
-            }
-            return
-        }
-
-        if (event.status != EventStatus.APPROVED ||
+        if (
+            event.status != EventStatus.APPROVED ||
             event.startTime <= System.currentTimeMillis()
         ) {
             _uiState.update {
@@ -439,7 +466,10 @@ class ApprovalQueueViewModel(
         }
 
         _uiState.update {
-            it.copy(isSaving = true, correctionError = null)
+            it.copy(
+                isSaving = true,
+                correctionError = null
+            )
         }
 
         viewModelScope.launch {
@@ -454,7 +484,7 @@ class ApprovalQueueViewModel(
                     it.copy(
                         isSaving = false,
                         selectedEventForCorrection = null,
-                        statusMessage = "Points for '${event.title}' corrected to $points."
+                        statusMessage = "Approved points for '${event.title}' corrected to $points in Firestore."
                     )
                 }
             } catch (e: Exception) {
@@ -462,7 +492,7 @@ class ApprovalQueueViewModel(
                     it.copy(
                         isSaving = false,
                         correctionError = e.message
-                            ?: "Unable to correct points. Please try again."
+                            ?: "Unable to save the points correction."
                     )
                 }
             }

@@ -1,0 +1,5 @@
+<resources>
+    <string name="project_id" translatable="false">demo-scpd</string>
+    <string name="google_app_id" translatable="false">1:123456789012:android:1234567890abcdef</string>
+    <string name="google_api_key" translatable="false">AIzaSy000000000000000000000000000000000</string>
+</resources>

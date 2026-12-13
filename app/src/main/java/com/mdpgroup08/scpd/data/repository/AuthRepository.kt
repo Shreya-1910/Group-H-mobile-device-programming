@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
 import com.mdpgroup08.scpd.data.model.AccountStatus
 import com.mdpgroup08.scpd.data.model.StudyDetails
 import com.mdpgroup08.scpd.data.model.User
@@ -127,6 +128,28 @@ class FirebaseAuthRepository(
 
         val role = UserRole.fromString(user.role)
 
+        if (role == UserRole.STUDENT) {
+            val signedInUser = user
+            runCatching {
+                firestore.collection("publicProfiles").document(signedInUser.id)
+                    .set(mapOf("displayName" to signedInUser.name)).await()
+            }
+            val registeredDevice = deviceHelper?.getDeviceId()
+            if (!registeredDevice.isNullOrBlank()) {
+                runCatching {
+                    val claim = firestore.collection("deviceClaims").document(registeredDevice)
+                    firestore.runTransaction { tx ->
+                        val existing = tx.get(claim)
+                        if (!existing.exists()) tx.set(claim, mapOf(
+                            "ownerUid" to signedInUser.id,
+                            "deviceId" to registeredDevice,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )) else require(existing.getString("ownerUid") == signedInUser.id)
+                    }.await()
+                }
+            }
+        }
+
         // R6-S1 EX7: Newly registered student accounts (status = PENDING_VERIFICATION) must verify email before first login.
         // Accounts that are already ACTIVE (previously logged in or manually set) do not need email verification.
         if (role == UserRole.STUDENT && user.accountStatus == AccountStatus.PENDING_VERIFICATION.name) {
@@ -197,18 +220,34 @@ class FirebaseAuthRepository(
 
         val trimmedEmail = email.trim().lowercase()
 
-        // R6-S13 AC1 & EX2: Check if device is registered to another account
         val deviceId = deviceHelper?.getDeviceId()
-        if (deviceId != null) {
-            val existing = firestore.collection("users").whereEqualTo("deviceId", deviceId).get().await()
-            if (!existing.isEmpty) {
-                throw IllegalStateException("Phone already registered. Contact s-CPD office if you share a phone.")
-            }
-        }
 
         // Create Firebase Auth user
         val authResult = auth.createUserWithEmailAndPassword(trimmedEmail, password).await()
         val uid = authResult.user?.uid ?: throw SignInException(SignInError.UNKNOWN)
+
+        // Device uniqueness is held in a private deterministic claim document,
+        // not enforced by exposing every user's profile to a registration query.
+        if (!deviceId.isNullOrBlank()) {
+            try {
+                val claim = firestore.collection("deviceClaims").document(deviceId)
+                firestore.runTransaction { tx ->
+                    val existing = tx.get(claim)
+                    if (existing.exists() && existing.getString("ownerUid") != uid) {
+                        throw IllegalStateException("Phone already registered. Contact s-CPD office if you share a phone.")
+                    }
+                    if (!existing.exists()) tx.set(claim, mapOf(
+                        "ownerUid" to uid,
+                        "deviceId" to deviceId,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    ))
+                }.await()
+            } catch (error: Exception) {
+                runCatching { authResult.user?.delete()?.await() }
+                auth.signOut()
+                throw error
+            }
+        }
 
         // R6-S1 AC1: Send email verification
         authResult.user?.sendEmailVerification()
@@ -246,7 +285,10 @@ class FirebaseAuthRepository(
             expectedEndYear = studyDetails.expectedEndYear
         )
 
-        firestore.collection("users").document(uid).set(userDoc).await()
+        val profileBatch = firestore.batch()
+        profileBatch.set(firestore.collection("users").document(uid), userDoc)
+        profileBatch.set(firestore.collection("publicProfiles").document(uid), mapOf("displayName" to userDoc.name))
+        profileBatch.commit().await()
     }
 
     override suspend fun currentUserRole(): UserRole? {
@@ -299,7 +341,10 @@ class FirebaseAuthRepository(
 
     override suspend fun updateName(newName: String) {
         val uid = auth.currentUser?.uid ?: return
-        firestore.collection("users").document(uid).update("name", newName.trim()).await()
+        val batch = firestore.batch()
+        batch.update(firestore.collection("users").document(uid), "name", newName.trim())
+        batch.set(firestore.collection("publicProfiles").document(uid), mapOf("displayName" to newName.trim()))
+        batch.commit().await()
     }
 
     override fun signOut() = auth.signOut()
