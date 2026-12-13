@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mdpgroup08.scpd.data.model.Appeal
 import com.mdpgroup08.scpd.data.model.PointsEntry
+import com.mdpgroup08.scpd.data.gamification.Gamification
 import com.mdpgroup08.scpd.viewmodel.AppealViewModel
 import com.mdpgroup08.scpd.viewmodel.AppViewModelProvider
 import com.mdpgroup08.scpd.viewmodel.PointsViewModel
@@ -197,6 +198,40 @@ fun PointsScreen(
                                     },
                                     style = MaterialTheme.typography.bodyMedium
                                 )
+                            }
+                        }
+                    }
+
+                    item {
+                        val gamification = Gamification.calculate(
+                            totalPoints = state.total,
+                            creditedEntries = state.entries.count { it.status == "CREDITED" },
+                            categoryTotals = state.categories
+                        )
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(
+                                Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Level and badges", style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text("${gamification.level.title} · ${state.total} points")
+                                if (gamification.pointsToNext > 0) {
+                                    LinearProgressIndicator(
+                                        progress = { gamification.progressToNext },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text("${gamification.pointsToNext} more points to ${Gamification.nextLevelTitle(gamification.level)}")
+                                } else {
+                                    Text("Highest level reached")
+                                }
+                                if (gamification.badges.isEmpty()) {
+                                    Text("Earn points to unlock badges.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    gamification.badges.forEach { badge ->
+                                        Text("🏅 ${badge.name}: ${badge.description}")
+                                    }
+                                }
                             }
                         }
                     }
