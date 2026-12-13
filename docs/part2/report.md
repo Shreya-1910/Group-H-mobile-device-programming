@@ -54,17 +54,22 @@ s-CPD is an Android-based Student Co-Curricular Participation and Development ap
 
 ### Delivered Scope
 
-The delivered application includes the following main functional areas:
+s-CPD is a mobile application for managing student development activities, event participation and verified points. The delivered system covers the six release areas defined in the coursework requirements.
 
-- **Event Management:** Event creation, editing, approval workflows and event status management.
-- **Marketplace and Bookings:** Event discovery, searching, booking, cancellation, swapping and waitlist management.
-- **Attendance Management:** QR-code generation, scanning and attendance verification.
-- **Student Points:** Points allocation, transaction history, reversals, appeals and progress tracking.
-- **Offline Support:** Local data caching and support for selected operations during connectivity interruptions.
-- **Notifications and Reminders:** Event reminders, booking updates and important participation notifications.
-- **User Authentication and Administration:** Role-based access for students, club organisers and administrators, alongside account management and administrative oversight.
+R1 provides the event approval lifecycle. A club organiser can create a draft, submit it for review and track whether it is pending, approved, rejected, cancelled or expired. An administrator approves or rejects requests with a points value and a reason. Once submitted, event details are locked so that a club cannot quietly change the activity, capacity or points request while it is being reviewed. Approval decisions are recorded in an append-only audit trail.
 
-The application was developed using Kotlin, Jetpack Compose, Firebase and the Model–View–ViewModel (MVVM) architecture.
+R2 provides the student marketplace. Students can browse approved upcoming events, search and filter them by category, date, club, points and availability, view event details and book a place. Bookings update the event counter in the same Firestore transaction. Full events support a first-in-first-out waitlist. Cancellation can release a place or promote the first waiting student. The application also detects clashes and supports a swap flow where the user confirms the replacement booking.
+
+R3 secures attendance. Clubs can display rotating QR or six-digit check-in codes. Students submit a signed check-in from a registered device. The server-side rules and repository validate the event, booking, code window, signature, device and duplicate state. Organisers can mark a student present manually with a reason. Check-ins that cannot be trusted immediately move to a review state instead of receiving points automatically.
+
+R4 provides online and offline support. Check-ins are stored locally when the device is offline and are synchronised later. The application shows sync states, retries failed uploads, keeps bookings in the Room cache and displays an offline warning. The server uses the code counter and event window rather than trusting the phone clock. A 72-hour synchronisation deadline is used for late offline records and no-show processing.
+
+R5 provides points and progress. A verified attendance record becomes eligible for points only after the event ends. Students can view their total, history, pending reasons, category totals and progress toward a configured points target. The ledger is append-only. Credits, corrections and reversals remain visible as separate records. Appeals can be submitted by students and resolved by administrators. In-app notifications provide a durable fallback when operating-system or remote push notifications are unavailable. R5 also includes suspicious attendance flags, approved-points correction, invalidation and audit history.
+
+R6 provides authentication, role-based navigation, account status and administration. Firebase Authentication handles sign-in and session state. User documents define Student, Club and Admin roles. Firestore rules repeat the role and ownership checks at the backend. Admin actions such as approval, points correction, invalidation, appeal resolution and account actions are attributable and auditable.
+
+The additional gamification feature presents event point badges, a points target, category progress and achievement medals such as First Step, Contributor and Well-Rounded where the configured account data and application build provide them. The feature is designed to make progress visible without allowing the presentation layer to become an independent points ledger.
+
 
 The full list of user stories, including their implementation status and justifications for any omitted requirements, is provided in [user-stories.md](user-stories.md).
 
@@ -98,6 +103,15 @@ The app follows the Model–View–ViewModel (MVVM) pattern recommended in Andro
 **R1 – Event approval.** All form rules sit in `EventValidation`, so the same checks run on every save and are unit-tested. Dates are parsed strictly, so 31/02 is rejected rather than silently becoming 28/02, and capacity and points have upper limits. Events move Draft → Pending → Approved or Rejected; a rejected, cancelled or expired event can be copied into a new draft, keeping the original for the audit trail.
 
 **R2 – Booking.** Booking, cancelling, swapping and the waitlist each run in one Firestore transaction, so two students can never take the last place. When someone cancels, the first student on the waitlist is booked in the same transaction. Without Cloud Functions on the free Spark plan, security rules enforce the same rules on the server.
+**R5 – Points, progress and gamification**
+
+R5 uses an append-only Firestore points ledger so that points cannot be silently overwritten or deleted. A student becomes eligible for points only when the related event has ended and their attendance is verified. The credit records the event, student, points value, category, reason, actor and server timestamp. Repeated processing uses a deterministic document ID, so the same attendance cannot create duplicate credits.
+
+Corrections and reversals are stored as separate ledger entries. If an administrator changes an approved event from four points to eight, the original credit remains visible and a separate adjustment records the previous value, new value, reason and revision number. If attendance is invalidated, a linked reversal reduces the student’s net total while preserving the original credit and audit history.
+
+The Points screen displays the total balance, points history, pending reasons, category breakdown and progress toward the student’s configured target. Pending entries explain whether the app is waiting for check-in synchronisation, club review, administrator review, event completion or processing.
+
+Appeals, suspicious-attendance flags, notifications and corrections use shared Firestore transactions where Spark supports them. Firestore security rules prevent students and clubs from editing ledger entries or awarding themselves points. Scheduled processing, delayed alerts and notification retries remain in Cloud Functions because they require trusted backend execution.
 
 **Own feature – Smart reminders.** WorkManager posts a reminder 3 hours before a booked event, with a "Can't make it" button that cancels the booking so the place goes to the waitlist.
 
