@@ -23,6 +23,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,22 +64,34 @@ fun AdminScreen(
         TabRow(selectedTabIndex = selectedTab) {
             Tab(
                 selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
+                onClick = {
+                    viewModel.clearMessages()
+                    selectedTab = 0
+                },
                 text = { Text("Admin Tools") }
             )
             Tab(
                 selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
+                onClick = {
+                    viewModel.clearMessages()
+                    selectedTab = 1
+                },
                 text = { Text("Appeals (${state.appeals.size})") }
             )
             Tab(
                 selected = selectedTab == 2,
-                onClick = { selectedTab = 2 },
+                onClick = {
+                    viewModel.clearMessages()
+                    selectedTab = 2
+                },
                 text = { Text("Flagged (${state.flaggedAccounts.size})") }
             )
             Tab(
                 selected = selectedTab == 3,
-                onClick = { selectedTab = 3 },
+                onClick = {
+                    viewModel.clearMessages()
+                    selectedTab = 3
+                },
                 text = { Text("Points History") }
             )
             Tab(
@@ -119,7 +133,10 @@ fun AdminScreen(
                 onDecide = viewModel::decideAppeal
             )
 
-            2 -> FlaggedAccountsContent(accounts = state.flaggedAccounts)
+            2 -> FlaggedAccountsContent(
+                accounts = state.flaggedAccounts,
+                onSelectAccount = viewModel::onTargetIdChange
+            )
 
             3 -> PointsHistoryContent(
                 state = state,
@@ -553,7 +570,7 @@ fun AdminToolsContent(
                 Text("Extend Study")
             }
 
-            OutlinedButton(
+            Button(
                 onClick = onReleasePhone,
                 enabled = state.is2FaVerified && !state.isLoading,
                 modifier = Modifier.weight(1f)
@@ -561,7 +578,7 @@ fun AdminToolsContent(
                 Text("Release Phone Key")
             }
 
-            OutlinedButton(
+            Button(
                 onClick = onReplaceOrganiser,
                 enabled = state.is2FaVerified && !state.isLoading,
                 modifier = Modifier.weight(1f)
@@ -992,8 +1009,14 @@ fun AuditLogScreen(
 }
 
 @Composable
-fun FlaggedAccountsContent(accounts: List<User>) {
-    if (accounts.isEmpty()) {
+fun FlaggedAccountsContent(
+    accounts: List<User>,
+    onSelectAccount: ((String) -> Unit)? = null
+) {
+    val validAccounts = accounts.filter {
+        it.email.isNotBlank() && !it.accountStatus.equals("ACTIVE", ignoreCase = true)
+    }
+    if (validAccounts.isEmpty()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1013,16 +1036,20 @@ fun FlaggedAccountsContent(accounts: List<User>) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(accounts) { user ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+            items(validAccounts) { user ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onSelectAccount?.invoke(user.id) }
+                ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(
-                            user.name,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-
-                        Spacer(Modifier.height(4.dp))
+                        if (user.name.isNotBlank()) {
+                            Text(
+                                user.name,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
 
                         Text(
                             "Email: ${user.email}",
@@ -1035,10 +1062,16 @@ fun FlaggedAccountsContent(accounts: List<User>) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
+                        val displayStatus = when (user.accountStatus.uppercase()) {
+                            "DISABLED" -> "DEACTIVATED"
+                            else -> user.accountStatus
+                        }
+
                         Text(
-                            "Status: ${user.accountStatus}",
+                            "Status: $displayStatus",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Bold
                         )
 
                         user.expectedEndYear?.let {

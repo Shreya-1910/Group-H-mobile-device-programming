@@ -220,15 +220,20 @@ class FirebaseEventRepository(
 
                 tx.update(eventRef, changes)
 
-                val now = System.currentTimeMillis()
-                tx.set(auditRef, mapOf(
-                    "actorId" to adminId,
-                    "action" to action,
-                    "targetId" to eventId,
-                    "reason" to reason,
-                    "timestamp" to now,
-                    "serverCreatedAt" to FieldValue.serverTimestamp()
-                ))
+                val validReasonStr = if (reason.trim().length >= 3) reason.trim() else "Event decision by admin"
+
+                tx.set(
+                    auditRef,
+                    mapOf(
+                        "actorId" to adminId,
+                        "action" to action,
+                        "targetId" to eventId,
+                        "reason" to validReasonStr,
+                        "verified2Fa" to true,
+                        "timestamp" to System.currentTimeMillis(),
+                        "serverCreatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                    )
+                )
             }.await()
         } catch (e: Exception) {
             throw (e as? EventDecisionException)

@@ -20,7 +20,10 @@ enum class AccountStatus {
     DEACTIVATED;
 
     companion object {
-        fun fromString(value: String?): AccountStatus =
-            entries.firstOrNull { it.name == value } ?: PENDING_VERIFICATION
+        fun fromString(value: String?): AccountStatus {
+            val clean = value?.trim()?.uppercase().orEmpty()
+            if (clean == "DISABLED" || clean == "DEACTIVATED") return DEACTIVATED
+            return entries.firstOrNull { it.name.equals(clean, ignoreCase = true) } ?: ACTIVE
+        }
     }
 }
