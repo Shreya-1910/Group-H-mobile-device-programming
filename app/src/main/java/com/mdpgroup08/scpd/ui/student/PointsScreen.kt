@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -203,6 +204,7 @@ fun PointsScreen(
                     }
 
                     item {
+                        var showBadgeDetails by remember { mutableStateOf(false) }
                         val gamification = Gamification.calculate(
                             totalPoints = state.total,
                             creditedEntries = state.entries.count { it.status == "CREDITED" },
@@ -232,7 +234,34 @@ fun PointsScreen(
                                         Text("🏅 ${badge.name}: ${badge.description}")
                                     }
                                 }
+                                TextButton(onClick = { showBadgeDetails = true }) {
+                                    Text("Learn more about badges")
+                                }
                             }
+                        }
+                        if (showBadgeDetails) {
+                            AlertDialog(
+                                onDismissRequest = { showBadgeDetails = false },
+                                title = { Text("Badge guide") },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Gamification.badgeGuide.forEach { badge ->
+                                            Column {
+                                                Text(badge.name, fontWeight = FontWeight.SemiBold)
+                                                Text(badge.description, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                        Text(
+                                            "Badges are based on credited points and verified participation. Reversals recalculate your badges automatically.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { showBadgeDetails = false }) { Text("Close") }
+                                }
+                            )
                         }
                     }
 

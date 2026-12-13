@@ -21,6 +21,13 @@ data class Badge(val name: String, val description: String)
 object Gamification {
     private val levels = Level.entries.sortedBy { it.minimumPoints }
 
+    val badgeGuide = listOf(
+        Badge("First step", "Earn credit from your first verified event."),
+        Badge("Regular attendee", "Earn credit from five verified events."),
+        Badge("50-point milestone", "Reach 50 credited points."),
+        Badge("Well-rounded", "Earn points in at least three categories.")
+    )
+
     fun nextLevelTitle(level: Level): String =
         levels.firstOrNull { it.minimumPoints > level.minimumPoints }?.title ?: level.title
 
@@ -33,10 +40,10 @@ object Gamification {
                 (next.minimumPoints - current.minimumPoints)).coerceIn(0f, 1f)
 
         val badges = buildList {
-            if (creditedEntries >= 1) add(Badge("First step", "Earned your first credited event."))
-            if (creditedEntries >= 5) add(Badge("Regular attendee", "Earned credit from 5 events."))
-            if (points >= 50) add(Badge("50-point milestone", "Reached 50 credited points."))
-            if (categoryTotals.size >= 3) add(Badge("Well-rounded", "Earned points in 3 categories."))
+            if (creditedEntries >= 1) add(badgeGuide[0])
+            if (creditedEntries >= 5) add(badgeGuide[1])
+            if (points >= 50) add(badgeGuide[2])
+            if (categoryTotals.size >= 3) add(badgeGuide[3])
         }
 
         return GamificationResult(

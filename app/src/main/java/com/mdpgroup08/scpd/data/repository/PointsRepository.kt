@@ -37,6 +37,20 @@ data class PointsSnapshot(
     val processedEventIds: Set<String> = emptySet()
 )
 
+/** Pure points-ledger calculations, kept separate so they can be tested without Firebase. */
+object PointsLedgerCalculator {
+    fun calculate(entries: List<PointsEntry>, updated: Long? = null, fromCache: Boolean = false): PointsSnapshot {
+        val ledger = entries.filter { it.status == "CREDITED" || it.status == "REVERSED" }
+        val total = ledger.sumOf { if (it.status == "REVERSED") -kotlin.math.abs(it.points) else it.points }
+        val categories = ledger.groupBy { it.category.ifBlank { "Other" } }.mapValues { (_, rows) ->
+            rows.sumOf { if (it.status == "REVERSED") -kotlin.math.abs(it.points) else it.points }
+        }.filterValues { it != 0 }
+        val processed = entries.filter { it.status in setOf("CREDITED", "REVERSED") }
+            .map { it.eventId }.filter(String::isNotBlank).toSet()
+        return PointsSnapshot(entries, updated, fromCache, entries.size > 20, total, categories, processed)
+    }
+}
+
 
 /** Firestore is authoritative; Room stores acknowledged ledger rows for offline viewing only. */
 class FirebasePointsRepository(
@@ -171,22 +185,7 @@ class FirebasePointsRepository(
     }
 
     private fun calculate(entries: List<PointsEntry>, updated: Long?, fromCache: Boolean): PointsSnapshot {
-        val ledger = entries.filter { it.status == "CREDITED" || it.status == "REVERSED" }
-        val total = ledger.sumOf { if (it.status == "REVERSED") -kotlin.math.abs(it.points) else it.points }
-        val categories = ledger.groupBy { it.category.ifBlank { "Other" } }.mapValues { (_, rows) ->
-            rows.sumOf { if (it.status == "REVERSED") -kotlin.math.abs(it.points) else it.points }
-        }.filterValues { it != 0 }
-        val processed = entries.filter { it.status in setOf("CREDITED", "REVERSED") }
-            .map { it.eventId }.filter(String::isNotBlank).toSet()
-        return PointsSnapshot(
-            entries = entries,
-            lastServerUpdate = updated,
-            isFromCache = fromCache,
-            hasMore = entries.size > PAGE_SIZE,
-            totalPoints = total,
-            categoryTotals = categories,
-            processedEventIds = processed
-        )
+        return PointsLedgerCalculator.calculate(entries, updated, fromCache)
     }
 
     private companion object { const val PAGE_SIZE = 20 }
