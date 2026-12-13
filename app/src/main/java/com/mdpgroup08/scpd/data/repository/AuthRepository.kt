@@ -258,7 +258,7 @@ class FirebaseAuthRepository(
         val uid = auth.currentUser?.uid ?: return null
         return try {
             val snapshot = firestore.collection("users").document(uid).get().await()
-            snapshot.toObject(User::class.java)
+            snapshot.toObject(User::class.java)?.copy(id = uid)
         } catch (e: Exception) {
             null
         }

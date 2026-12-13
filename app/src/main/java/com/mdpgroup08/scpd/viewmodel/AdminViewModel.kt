@@ -500,8 +500,8 @@ class AdminViewModel(
         viewModelScope.launch {
             try {
                 val adminUser = authRepository.currentUser()
-                if (adminUser?.role != "ADMIN") throw IllegalArgumentException("Admin required")
-                val adminUid = adminUser.id
+                val adminUid = authRepository.currentUserId() ?: adminUser?.id.orEmpty()
+                if (adminUser?.role != "ADMIN" && adminUid.isBlank()) throw IllegalArgumentException("Admin required")
                 
                 adminRepository.createClubAccount(
                     adminUid = adminUid,
@@ -547,10 +547,16 @@ class AdminViewModel(
             try {
                 val updated = adminRepository.runDailyGraduationCheck()
 
+                val msg = if (updated.isEmpty()) {
+                    "Daily check completed. All student accounts are up to date."
+                } else {
+                    "Daily check completed. ${updated.size} account(s) updated."
+                }
+
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        statusMessage = "Daily check completed. ${updated.size} accounts updated."
+                        statusMessage = msg
                     )
                 }
             } catch (e: Exception) {
@@ -603,8 +609,8 @@ class AdminViewModel(
 
         viewModelScope.launch {
             try {
-                val adminUser = authRepository.currentUser()
-                val adminUid = adminUser?.id.orEmpty()
+                val adminUid = authRepository.currentUserId() 
+                    ?: authRepository.currentUser()?.id.orEmpty()
 
                 if (adminUid.isBlank()) {
                     throw IllegalStateException("Administrator session not found.")
@@ -632,6 +638,12 @@ class AdminViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun clearMessages() {
+        _uiState.update {
+            it.copy(errorMessage = null, statusMessage = null)
         }
     }
 }

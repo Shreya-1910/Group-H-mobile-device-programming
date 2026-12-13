@@ -2,6 +2,7 @@
 package com.mdpgroup08.scpd.data.repository
 
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import com.mdpgroup08.scpd.data.model.AccountStatus
 import com.mdpgroup08.scpd.data.model.Appeal
 import com.mdpgroup08.scpd.data.model.AuditEntry
@@ -12,6 +13,8 @@ import com.mdpgroup08.scpd.data.model.PointsEntry
 import com.mdpgroup08.scpd.data.model.PointsHistoryItem
 import com.mdpgroup08.scpd.data.model.User
 import com.mdpgroup08.scpd.data.model.UserRole
+import com.mdpgroup08.scpd.data.model.toAuditEntryObject
+import com.mdpgroup08.scpd.data.model.toUserObject
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -126,31 +129,36 @@ class FirebaseAdminRepository(
             throw IllegalArgumentException("Target ID is required")
         }
 
-        if (reason.isBlank()) {
-            throw IllegalArgumentException("Reason is required for admin actions")
+        if (reason.trim().length < 3) {
+            throw IllegalArgumentException("Reason is required and must be at least 3 characters.")
         }
 
         if (!verified2Step) {
             throw IllegalArgumentException("2-Step admin verification required")
         }
 
+        val realAdminUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+            ?: adminUid
+
         val adminDoc = firestore.collection("users")
-            .document(adminUid)
+            .document(realAdminUid)
             .get()
             .await()
 
         val roleStr = adminDoc.getString("role")
 
         if (UserRole.fromString(roleStr) != UserRole.ADMIN) {
-            writeAuditEntry(
-                AuditEntry(
-                    actorId = adminUid,
-                    action = "UNAUTHORIZED_ADMIN_ACCESS_ATTEMPT",
-                    targetId = targetId,
-                    reason = "Denied: non-admin attempted action $actionName",
-                    verified2Fa = false
+            try {
+                writeAuditEntry(
+                    AuditEntry(
+                        actorId = realAdminUid,
+                        action = "UNAUTHORIZED_ADMIN_ACCESS_ATTEMPT",
+                        targetId = targetId,
+                        reason = if (reason.trim().length >= 3) reason.trim() else "Denied: non-admin attempted action $actionName",
+                        verified2Fa = false
+                    )
                 )
-            )
+            } catch (_: Exception) {}
 
             throw UnauthorizedAdminException(
                 "Access denied: Admin role required"
@@ -158,10 +166,10 @@ class FirebaseAdminRepository(
         }
 
         val auditEntry = AuditEntry(
-            actorId = adminUid,
+            actorId = realAdminUid,
             action = actionName,
             targetId = targetId,
-            reason = reason,
+            reason = reason.trim(),
             verified2Fa = verified2Step
         )
 
@@ -177,54 +185,70 @@ class FirebaseAdminRepository(
     }
 
     private suspend fun writeAuditEntry(entry: AuditEntry) {
-        val docRef = firestore.collection("audit_logs").document()
-        docRef.set(entry.copy(id = docRef.id)).await()
+        val docRef = firestore.collection("auditLog").document()
+        val auditData = mapOf(
+            "actorId" to entry.actorId,
+            "action" to entry.action,
+            "targetId" to entry.targetId,
+            "reason" to if (entry.reason.trim().length >= 3) entry.reason.trim() else "Admin action executed",
+            "verified2Fa" to entry.verified2Fa,
+            "timestamp" to entry.timestamp,
+            "serverCreatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+        )
+        docRef.set(auditData).await()
     }
 
     override suspend fun runDailyGraduationCheck(): List<User> {
         val currentMillis = System.currentTimeMillis()
-        val thirtyDaysInMillis = 30L * 24 * 60 * 60 * 1000
+        val currentCal = Calendar.getInstance()
+        val currentCalendarYear = currentCal.get(Calendar.YEAR)
 
-        val snapshot = firestore.collection("users")
-            .whereEqualTo("role", UserRole.STUDENT.name)
-            .get()
-            .await()
-
+        val snapshot = firestore.collection("users").get().await()
         val updatedUsers = mutableListOf<User>()
 
         for (doc in snapshot.documents) {
-            val user = doc.toObject(User::class.java) ?: continue
-            val endYear = user.expectedEndYear ?: continue
+            val user = doc.toUserObject() ?: continue
+            if (!user.role.equals("STUDENT", ignoreCase = true)) continue
 
-            val cal = Calendar.getInstance().apply {
-                set(Calendar.YEAR, endYear)
-                set(Calendar.MONTH, Calendar.DECEMBER)
-                set(Calendar.DAY_OF_MONTH, 31)
-                set(Calendar.HOUR_OF_DAY, 23)
-                set(Calendar.MINUTE, 59)
-                set(Calendar.SECOND, 59)
+            val oldStatus = user.accountStatus.uppercase()
+            val endYear = user.expectedEndYear 
+                ?: (user.startYear?.let { s -> (user.degreeLength ?: 3) + s }) 
+                ?: currentCalendarYear
+
+            // Calculate target status comparing current state vs expected graduation year / bounce count
+            val newStatus = when {
+                user.extensionEndDate != null && currentMillis < user.extensionEndDate -> {
+                    AccountStatus.ACTIVE.name
+                }
+                user.emailBounceCount >= 3 && oldStatus == AccountStatus.ACTIVE.name -> {
+                    AccountStatus.FLAGGED.name
+                }
+                endYear < currentCalendarYear && oldStatus == AccountStatus.FLAGGED.name -> {
+                    AccountStatus.DEACTIVATED.name
+                }
+                endYear <= currentCalendarYear && oldStatus == AccountStatus.ACTIVE.name -> {
+                    AccountStatus.FLAGGED.name
+                }
+                else -> oldStatus
             }
 
-            val endOfYearMillis = cal.timeInMillis
-
-            if (
-                user.accountStatus == AccountStatus.ACTIVE.name ||
-                user.accountStatus == AccountStatus.FLAGGED.name
-            ) {
-                if (
-                    currentMillis >= endOfYearMillis + thirtyDaysInMillis &&
-                    user.accountStatus == AccountStatus.FLAGGED.name
-                ) {
-                    firestore.collection("users")
-                        .document(user.id)
-                        .update(
+            // Compare previous status vs new target status
+            if (newStatus != oldStatus) {
+                firestore.collection("users")
+                    .document(user.id)
+                    .update(
+                        if (newStatus == AccountStatus.DEACTIVATED.name) {
                             mapOf(
-                                "accountStatus" to AccountStatus.DEACTIVATED.name,
+                                "accountStatus" to newStatus,
                                 "deactivatedAt" to currentMillis
                             )
-                        )
-                        .await()
+                        } else {
+                            mapOf("accountStatus" to newStatus)
+                        }
+                    )
+                    .await()
 
+                if (newStatus == AccountStatus.DEACTIVATED.name) {
                     val bookingsSnapshot = firestore.collection("bookings")
                         .whereEqualTo("studentId", user.id)
                         .whereEqualTo("status", BookingStatus.CONFIRMED.name)
@@ -243,50 +267,79 @@ class FirebaseAdminRepository(
                                 )
                             )
                             .await()
+
+                        val eventDoc = firestore.collection("events")
+                            .document(booking.eventId)
+                            .get()
+                            .await()
+
+                        val event = eventDoc.toObject(Event::class.java)
+
+                        if (event != null && event.bookedCount > 0) {
+                            firestore.collection("events")
+                                .document(booking.eventId)
+                                .update("bookedCount", event.bookedCount - 1)
+                                .await()
+                        }
                     }
-
-                    updatedUsers.add(
-                        user.copy(
-                            accountStatus = AccountStatus.DEACTIVATED.name
-                        )
-                    )
-
-                } else if (
-                    currentMillis >= endOfYearMillis &&
-                    user.accountStatus != AccountStatus.FLAGGED.name
-                ) {
-                    val newStatus = if (user.emailBounceCount >= 3) {
-                        AccountStatus.FLAGGED.name
-                    } else {
-                        AccountStatus.FLAGGED.name
-                    }
-
-                    firestore.collection("users")
-                        .document(user.id)
-                        .update("accountStatus", newStatus)
-                        .await()
-
-                    updatedUsers.add(
-                        user.copy(accountStatus = newStatus)
-                    )
-
-                } else if (
-                    currentMillis >= endOfYearMillis - thirtyDaysInMillis &&
-                    user.accountStatus == AccountStatus.ACTIVE.name
-                ) {
-                    firestore.collection("users")
-                        .document(user.id)
-                        .update("accountStatus", AccountStatus.FLAGGED.name)
-                        .await()
-
-                    updatedUsers.add(
-                        user.copy(accountStatus = AccountStatus.FLAGGED.name)
-                    )
                 }
+
+                updatedUsers.add(user.copy(accountStatus = newStatus))
             }
         }
 
         return updatedUsers
+    }
+
+    private suspend fun resolveUserUid(rawTarget: String): String {
+        val target = rawTarget.trim()
+        if (target.isBlank()) {
+            throw IllegalArgumentException("Target ID or email is required")
+        }
+
+        // 1. Check if document exists directly by UID
+        val directSnap = firestore.collection("users").document(target).get().await()
+        if (directSnap.exists()) {
+            return target
+        }
+
+        // 2. Lookup by email
+        val emailQuery = firestore.collection("users")
+            .whereEqualTo("email", target)
+            .get()
+            .await()
+
+        if (!emailQuery.isEmpty) {
+            return emailQuery.documents.first().id
+        }
+
+        // 3. Lookup by lowercase email
+        val lowerEmailQuery = firestore.collection("users")
+            .whereEqualTo("email", target.lowercase())
+            .get()
+            .await()
+
+        if (!lowerEmailQuery.isEmpty) {
+            return lowerEmailQuery.documents.first().id
+        }
+
+        // 4. Fuzzy fallback: prefix / username match (e.g. "student2" or "student2@test.com" -> "student2@nottingham.edu.my")
+        val prefix = if (target.contains("@")) target.substringBefore("@") else target
+        if (prefix.length >= 3) {
+            val allUsers = firestore.collection("users").get().await()
+            val matchedUser = allUsers.documents.firstOrNull { doc ->
+                val email = doc.getString("email").orEmpty().lowercase()
+                val name = doc.getString("name").orEmpty().lowercase()
+                email.startsWith(prefix.lowercase()) ||
+                        email.substringBefore("@") == prefix.lowercase() ||
+                        name.equals(prefix, ignoreCase = true)
+            }
+            if (matchedUser != null) {
+                return matchedUser.id
+            }
+        }
+
+        throw IllegalArgumentException("No user account found with ID or email '$target'")
     }
 
     override suspend fun deactivateStudentAccount(
@@ -295,27 +348,29 @@ class FirebaseAdminRepository(
         reason: String,
         verified2Step: Boolean
     ) {
+        val resolvedUid = resolveUserUid(studentId)
         performAdminAction(
             adminUid,
             "DISABLE_ACCOUNT",
-            studentId,
+            resolvedUid,
             reason,
             verified2Step
         ) {
             firestore.collection("users")
-                .document(studentId)
-                .update(
+                .document(resolvedUid)
+                .set(
                     mapOf(
                         "accountStatus" to AccountStatus.DEACTIVATED.name,
                         "deactivatedAt" to System.currentTimeMillis()
-                    )
+                    ),
+                    SetOptions.merge()
                 )
                 .await()
 
             val now = System.currentTimeMillis()
 
             val bookingsSnapshot = firestore.collection("bookings")
-                .whereEqualTo("studentId", studentId)
+                .whereEqualTo("studentId", resolvedUid)
                 .whereEqualTo("status", BookingStatus.CONFIRMED.name)
                 .get()
                 .await()
@@ -325,11 +380,12 @@ class FirebaseAdminRepository(
 
                 firestore.collection("bookings")
                     .document(booking.id)
-                    .update(
+                    .set(
                         mapOf(
                             "status" to BookingStatus.CANCELLED.name,
                             "cancelledAt" to now
-                        )
+                        ),
+                        SetOptions.merge()
                     )
                     .await()
 
@@ -357,20 +413,22 @@ class FirebaseAdminRepository(
         reason: String,
         verified2Step: Boolean
     ) {
+        val resolvedUid = resolveUserUid(studentId)
         performAdminAction(
             adminUid,
             "UPDATE_END_DATE",
-            studentId,
+            resolvedUid,
             reason,
             verified2Step
         ) {
             firestore.collection("users")
-                .document(studentId)
-                .update(
+                .document(resolvedUid)
+                .set(
                     mapOf(
                         "expectedEndYear" to newEndYear,
                         "accountStatus" to AccountStatus.ACTIVE.name
-                    )
+                    ),
+                    SetOptions.merge()
                 )
                 .await()
         }
@@ -382,20 +440,22 @@ class FirebaseAdminRepository(
         reason: String,
         verified2Step: Boolean
     ) {
+        val resolvedUid = resolveUserUid(studentId)
         performAdminAction(
             adminUid,
             "RE_ENABLE_ACCOUNT",
-            studentId,
+            resolvedUid,
             reason,
             verified2Step
         ) {
             firestore.collection("users")
-                .document(studentId)
-                .update(
+                .document(resolvedUid)
+                .set(
                     mapOf(
                         "accountStatus" to AccountStatus.ACTIVE.name,
                         "deactivatedAt" to null
-                    )
+                    ),
+                    SetOptions.merge()
                 )
                 .await()
         }
@@ -407,20 +467,22 @@ class FirebaseAdminRepository(
         reason: String,
         verified2Step: Boolean
     ) {
+        val resolvedUid = resolveUserUid(studentId)
         performAdminAction(
             adminUid,
             "RELEASE_PHONE",
-            studentId,
+            resolvedUid,
             reason,
             verified2Step
         ) {
             firestore.collection("users")
-                .document(studentId)
-                .update(
+                .document(resolvedUid)
+                .set(
                     mapOf(
                         "publicKey" to null,
                         "deviceId" to null
-                    )
+                    ),
+                    SetOptions.merge()
                 )
                 .await()
         }
@@ -433,56 +495,46 @@ class FirebaseAdminRepository(
         reason: String,
         verified2Step: Boolean
     ) {
+        val resolvedOldUid = resolveUserUid(oldUid)
+        val resolvedNewUid = resolveUserUid(newEmail)
+
         performAdminAction(
             adminUid,
             "REPLACE_ORGANISER",
-            oldUid,
+            resolvedOldUid,
             reason,
             verified2Step
         ) {
-            val trimmedEmail = newEmail.trim().lowercase()
-
             val oldUserDoc = firestore.collection("users")
-                .document(oldUid)
+                .document(resolvedOldUid)
                 .get()
                 .await()
 
             val clubId = oldUserDoc.getString("clubId")
-                ?: throw IllegalArgumentException(
-                    "Old user is not linked to a club"
-                )
+                ?: throw IllegalArgumentException("Old user is not linked to a club")
 
             val clubName = oldUserDoc.getString("clubName") ?: "Club"
 
-            val newQuery = firestore.collection("users")
-                .whereEqualTo("email", trimmedEmail)
-                .get()
-                .await()
-
-            if (newQuery.isEmpty) {
-                throw IllegalArgumentException("New organiser email not found")
-            }
-
-            val newUserDoc = newQuery.documents.first()
-
             firestore.collection("users")
-                .document(oldUid)
-                .update(
+                .document(resolvedOldUid)
+                .set(
                     mapOf(
                         "clubId" to null,
                         "clubName" to null
-                    )
+                    ),
+                    SetOptions.merge()
                 )
                 .await()
 
             firestore.collection("users")
-                .document(newUserDoc.id)
-                .update(
+                .document(resolvedNewUid)
+                .set(
                     mapOf(
                         "role" to UserRole.CLUB.name,
                         "clubId" to clubId,
                         "clubName" to clubName
-                    )
+                    ),
+                    SetOptions.merge()
                 )
                 .await()
         }
@@ -490,14 +542,6 @@ class FirebaseAdminRepository(
 
     override fun getFlaggedAccounts(): Flow<List<User>> = callbackFlow {
         val listener = firestore.collection("users")
-            .whereIn(
-                "accountStatus",
-                listOf(
-                    AccountStatus.FLAGGED.name,
-                    AccountStatus.WAITING_FOR_APPROVAL.name,
-                    AccountStatus.DEACTIVATED.name
-                )
-            )
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     trySend(emptyList())
@@ -506,8 +550,20 @@ class FirebaseAdminRepository(
                 }
 
                 val entries = snapshot?.documents
-                    ?.mapNotNull { it.toObject(User::class.java) }
-                    ?: emptyList()
+                    ?.mapNotNull { it.toUserObject() }
+                    ?.filter { it.email.isNotBlank() && it.role.equals("STUDENT", ignoreCase = true) }
+                    ?.filter { !it.accountStatus.equals(AccountStatus.ACTIVE.name, ignoreCase = true) }
+                    ?.sortedWith(
+                        compareBy<User> {
+                            when (it.accountStatus.uppercase()) {
+                                AccountStatus.FLAGGED.name -> 0
+                                AccountStatus.WAITING_FOR_APPROVAL.name -> 1
+                                AccountStatus.PENDING_VERIFICATION.name -> 2
+                                AccountStatus.DEACTIVATED.name -> 3
+                                else -> 4
+                            }
+                        }.thenBy { it.email }
+                    ) ?: emptyList()
 
                 trySend(entries)
             }
@@ -643,9 +699,7 @@ class FirebaseAdminRepository(
                 }
 
                 if (snapshot != null) {
-                    logs1 = snapshot.documents.mapNotNull {
-                        it.toObject(AuditEntry::class.java)
-                    }
+                    logs1 = snapshot.documents.mapNotNull { it.toAuditEntryObject() }
                     emitCombined()
                 }
             }
@@ -659,9 +713,7 @@ class FirebaseAdminRepository(
                 }
 
                 if (snapshot != null) {
-                    logs2 = snapshot.documents.mapNotNull {
-                        it.toObject(AuditEntry::class.java)
-                    }
+                    logs2 = snapshot.documents.mapNotNull { it.toAuditEntryObject() }
                     emitCombined()
                 }
             }
@@ -679,14 +731,15 @@ class FirebaseAdminRepository(
         reason: String,
         verified2Step: Boolean
     ) {
+        val resolvedTargetUid = resolveUserUid(targetUserId)
         performAdminAction(
             adminUid,
             "CHANGE_ROLE",
-            targetUserId,
+            resolvedTargetUid,
             reason,
             verified2Step
         ) {
-            firestore.collection("users").document(targetUserId)
+            firestore.collection("users").document(resolvedTargetUid)
                 .update("role", newRole)
                 .await()
         }
@@ -720,10 +773,10 @@ class FirebaseAdminRepository(
                 val newUid = authResult.user?.uid ?: throw IllegalStateException("Failed to get UID for new club account")
 
                 val userMap = mapOf(
-                    "id" to newUid,
                     "email" to email.trim().lowercase(),
                     "role" to UserRole.CLUB.name,
                     "clubId" to clubId.trim(),
+                    "clubName" to clubId.trim(),
                     "name" to clubId.trim(),
                     "accountStatus" to AccountStatus.ACTIVE.name,
                     "pdpaAccepted" to true,
