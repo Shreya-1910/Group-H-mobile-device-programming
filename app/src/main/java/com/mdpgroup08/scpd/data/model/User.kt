@@ -18,7 +18,6 @@ data class User(
     val accountStatus: String = AccountStatus.ACTIVE.name, // R6-S1, R6-S4, R6-S5
     val registeredAt: Long = System.currentTimeMillis(),
     val createdAt: Long? = null,
-    val pointsTarget: Int? = null,
 
     // R6-S3: One phone per account (Keystore public key & device ID)
     val publicKey: String? = null,
