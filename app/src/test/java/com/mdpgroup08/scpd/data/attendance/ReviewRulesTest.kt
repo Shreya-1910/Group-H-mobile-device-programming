@@ -44,4 +44,14 @@ class ReviewRulesTest {
     fun syncedTooLateUsesTheSameAppealText() {
         assertEquals(ReviewRules.APPEAL_STEP, Reason.SYNCED_TOO_LATE.nextStep)
     }
+
+    @Test
+    fun adminInvalidationIsAppealable() {
+        assertTrue(
+            ReviewRules.isFinalRejection(
+                "REJECTED",
+                ReviewRules.ADMIN_INVALIDATION_STEP
+            )
+        )
+    }
 }
