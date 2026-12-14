@@ -513,9 +513,9 @@ Reusable building blocks used across every screen. Components with several versi
 ### 1. Student Login
 
 <p align="left">
-  <img src="docs/Part1/images/login%20page.png" alt="Student Login" width="200">
-  <img src="docs/Part1/images/invalid%20login.png" alt="Invalid Login" width="200">
-  <img src="docs/Part1/images/locked%20page.png" alt="Locked Page" width="200">
+  <img src="images/login%20page.png" alt="Student Login" width="200">
+  <img src="images/invalid%20login.png" alt="Invalid Login" width="200">
+  <img src="images/locked%20page.png" alt="Locked Page" width="200">
 </p>
 
 **What it does:**
@@ -531,7 +531,7 @@ This is the entry point for students to sign in using their university email and
 
 ### 2. Home Page
 
-<img src="docs/Part1/images/homepage.png" alt="Student Homepage" width="250">
+<img src="images/homepage.png" alt="Student Homepage" width="250">
 
 **What it does:**
 
@@ -546,7 +546,7 @@ The home page provides quick access to key features through labelled action butt
 
 ### 3. Event Details
 
-<img src="docs/Part1/images/event%20details.png" alt="Event Details" width="250">
+<img src="images/event%20details.png" alt="Event Details" width="250">
 
 **What it does**
 
@@ -598,7 +598,7 @@ This is the admin's home screen, where clubs' submitted events are reviewed befo
 
 ### 7. Accounts & Appeals 
 
-<img src="docs/Part1/images/accounts-appeals.png" alt="Accounts and Appeals" width="250">
+<img src="images/accounts-appeals.png" alt="Accounts and Appeals" width="250">
 
 **What it does:**
 This screen manages student accounts and the appeals they raise. Tabs switch between Accounts and Appeals, and the Appeals tab shows how many are pending. Each appeal card groups the student's details, their reason, a status chip and when it was submitted. The actions are specific to each case, such as "Grant +3 pts" or "Restore account". A "Recently resolved" section confirms completed decisions.
@@ -611,7 +611,7 @@ This screen manages student accounts and the appeals they raise. Tabs switch bet
 
 ### 8. Audit Log 
 
-<img src="docs/Part1/images/audit-log.png" alt="Audit Log" width="250">
+<img src="images/audit-log.png" alt="Audit Log" width="250">
 
 **What it does:**
 This is a read-only, time-ordered record of every admin and check-in action. Entries are grouped by day along a timeline, and each one shows who did what, when, and the outcome. Suspicious check-ins, such as a QR code scanned outside the event location, are flagged for review. Admins can search, filter by action type, and export the log as CSV.
@@ -624,7 +624,7 @@ This is a read-only, time-ordered record of every admin and check-in action. Ent
 
 ### 9. Club Login
 
-<img src="docs/Part1/images/club-login.png" alt="Club Login" width="250">
+<img src="images/club-login.png" alt="Club Login" width="250">
 
 **What it does:**
 This is the entry point for club organisers, separate from the student sign-in. Organisers sign in with their club's university email and password. A "Forgot password?" link offers recovery, and a note under the button states the lockout rule (15 minutes after too many failed attempts), so a locked account is never a surprise. A link at the bottom sends students to the correct sign-in.
@@ -636,7 +636,7 @@ This is the entry point for club organisers, separate from the student sign-in. 
 
 ### 10. Create Event
 
-<img src="docs/Part1/images/create-event.png" alt="Create Event" width="250">
+<img src="images/create-event.png" alt="Create Event" width="250">
 
 **What it does:**
 Organisers fill in the event title, category, venue, start and end time, capacity and requested points. A banner explains that the event stays a Draft until it is submitted for approval. This frame shows the validation state: the points value is outside 1–10, so the field turns red with an inline message. Save draft and Submit are clearly separated.
@@ -648,7 +648,7 @@ Organisers fill in the event title, category, venue, start and end time, capacit
 
 ### 11. Check-in Control
 
-<img src="docs/Part1/images/checkin-control.png" alt="Check-in Control" width="250">
+<img src="images/checkin-control.png" alt="Check-in Control" width="250">
 
 **What it does:**
 During the event, the organiser's phone shows a rotating QR code that students scan. A 6-character code is shown underneath as a fallback for broken cameras or the emulator. A countdown shows when the next code appears, so screenshots expire quickly. A green chip shows that check-in is open and when it closes, and a link shows how many students have checked in.
@@ -660,7 +660,7 @@ During the event, the organiser's phone shows a rotating QR code that students s
 
 ### 12. Live Attendance
 
-<img src="docs/Part1/images/live-attendance.png" alt="Live Attendance" width="250">
+<img src="images/live-attendance.png" alt="Live Attendance" width="250">
 
 **What it does:**
 Shows the live count (42 / 60 checked in) with a progress bar and a breakdown of manual, needs-review and not-yet students. Organisers can search by name or student ID and filter the list. Each attendee shows a status chip: Checked in, Manual, Needs review or Not yet. Tapping a "Not yet" student lets the organiser mark them present with a reason.
@@ -672,7 +672,7 @@ Shows the live count (42 / 60 checked in) with a progress bar and a breakdown of
 
 ### 13. Check-in scanner
 
-<img src="docs/Part1/images/qrscanner_mobile_screen.png" alt="Check-in scanner" width="250">
+<img src="images/qrscanner_mobile_screen.png" alt="Check-in scanner" width="250">
 
 This page allows students to check in to an event by scanning a QR code. They can also see the event name, date, time, location, and approval status. The system checks whether the QR code is valid, expired, or has already been used. If the student is offline, the check-in record will be saved locally and synced when the internet connection is back. The simple layout helps students complete check-in quickly and easily. 
 
@@ -683,7 +683,7 @@ This page allows students to check in to an event by scanning a QR code. They ca
 
 ### 14. Check-in result
 
-<img src="docs/Part1/images/success_mobile_screen.png" alt="Check-in result" width="250">
+<img src="images/success_mobile_screen.png" alt="Check-in result" width="250">
 
 This page shows students whether their check-in was successful. It displays the event details, check-in time, attendance status, and points earned. Students can immediately confirm that their attendance has been recorded. If something goes wrong, the system should explain the reason and tell them what to do next. There are also buttons to view their progress or return to the check-in page, making the process simple and clear. 
 
@@ -694,7 +694,7 @@ This page shows students whether their check-in was successful. It displays the 
 
 ### 15. Points/progress
 
-<img src="docs/Part1/images/checkin_mobile_ui%20.png" alt="Points and progress" width="250">
+<img src="images/checkin_mobile_ui%20.png" alt="Points and progress" width="250">
 
 This page helps students track their participation and progress in club activities. It shows their total points, membership level, points needed to reach the next level, number of events attended, and attendance rate. Students can also view their recent activity and see how many points they earned from each event. Their points are only visible to themselves and authorised admins. The system also prevents points from being added twice or accidentally lost. 
 
@@ -705,7 +705,7 @@ This page helps students track their participation and progress in club activiti
   
 ### 16. Profile/notification
 
-<img src="docs/Part1/images/profile_mobile_screen.png" alt="Profile and notifications" width="250">
+<img src="images/profile_mobile_screen.png" alt="Profile and notifications" width="250">
 
 This page allows students to view their personal information, student ID, email address, and club membership. It also keeps all important notifications in one place, such as upcoming event reminders and points updates. Students can manage their notification preferences and access their account settings. To protect their privacy, notifications on the lock screen won't show event names or point amounts by default. Personal information is also protected so that only authorised users can access it. 
 
