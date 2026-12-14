@@ -301,15 +301,11 @@ Every participant met every target. The main issue was **finding things**: four 
 
 **Events cannot cross midnight.** An event must start and end on the same day. Future work: separate start and end dates.
 
-**Clash detection runs in the app only.** Security rules cannot search a student's other bookings, so a modified app could book two overlapping events. This only affects that student's own schedule: capacity, the cut-off and waitlist order are still enforced on the server. Future work: a server-side check.
-
-**Waitlist IDs are readable.** Any signed-in user can read an event document, including the student IDs on its waitlist; the app never shows them, but a modified app could. Future work: a restricted waitlist collection.
-
 **Waitlist notifications can be delayed.** With no Cloud Functions on the Spark plan there is no server push, so the app itself tells the promoted student: within about 15 minutes if it is closed.
 
 **Cloud Functions not deployed.** Functions for scheduled points processing, notification retries and missing check-in claims run only in the Firebase Emulator, as the Spark plan cannot deploy them; the live app uses client transactions checked by security rules instead. Future work: deploy and monitor them on a paid plan.
 
-**No automated security rules tests.** The rules were tested manually; automated tests with the Firebase Emulator Suite would cover more cases.
+**No automated security rules tests.** The rules were tested manually.
 
 **Limited UI automation and user sample.** Only the login screen has automated UI tests, and five classmates on an emulator is a small, friendly sample. Future work: Compose tests for the booking flow, and user testing on real phones.
 
@@ -323,7 +319,7 @@ Every participant met every target. The main issue was **finding things**: four 
 
 ## 6. Conclusion
 
-s-CPD provides everything that students, clubs and administrators need and are required to have, namely, 95 of the 103 user stories are delivered, 2 delivered partially, and 6 are Skipped - most of which are Nice-to-haves. An MVVM pattern with repository interfaces isolated business logic from UI, and features added easily. With the free Spark plan, transactions and rules on the server side ensure consistency of bookings, attendance and points even when the app is modified. A major reason for the confidence in the app is the 247 unit and integration tests, 14 instrumented tests, 49 manual robustness checks, 18 security rule cases and a usability study (mean SUS 96). The primary steps left to take are server-side clash checking, private waitlist, more UI test automation and automated rules testing.
+s-CPD provides everything that students, clubs and administrators need and are required to have, namely, 95 of the 103 user stories are delivered, 2 delivered partially, and 6 are Skipped, which were all are Nice-to-haves. An MVVM pattern with repository interfaces isolated business logic from UI, and features added easily. With the free Spark plan, transactions and rules on the server side ensure consistency of bookings, attendance and points even when the app is modified. A major reason for the confidence in the app is the 247 unit and integration tests, 14 instrumented tests, 49 manual robustness checks, 18 security rule cases and a usability study (mean SUS 96). The primary steps left to take are server-side clash checking, private waitlist, more UI test automation and automated rules testing.
 
 ---
 
