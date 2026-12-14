@@ -1,155 +1,343 @@
-Split: Robustness Testing and Report Structure 
+<!--
+FINAL DRAFT STRUCTURE
+- Comments like this one are hidden on GitHub. Search for "TODO" to find everything still to fill in.
+- Logo: save the UNM logo (from the university's brand resources or Moodle) as docs/part2/images/unm-logo.png
+- Before submitting: delete every TODO comment, check every link and figure on GitHub, and check the word count.
+- Word budget (body, excluding cover, contents, diagram code and references): see the reply; leave about 700 words for: R3 and R4 in 2.3 (about 150 each), 2.4 with R6 (about 300), conclusion (about 100).
+-->
+
+<p align="center">
+  <img src="images/unm-logo.png" alt="University of Nottingham Malaysia" width="260">
+</p>
+
+<h1 align="center">s-CPD: Student Co-Curricular Participation and Development</h1>
+
+<p align="center">
+  <b>COMP3040 Mobile Device Programming</b><br>
+  Coursework Part 2: Implementation Report<br>
+  Autumn 2026/2027<br><br>
+  <b>Group H</b><br>
+  Sanjanaah Chandra Sekaran (20617662) <br>
+  Ziad Ahmed Kamel Elsayed Ragheb Elsebai (20610050) <br>
+  Shreyasree Rajanmuthaiya (20595218) <br>
+  Shuming Zhang (20705228) <br><br>
+</p>
+
+---
+
+## Table of Contents
+
+1. [Introduction and Delivered Scope](#1-introduction-and-delivered-scope)
+   1. [Introduction](#11-introduction)
+   2. [Delivered Scope](#12-delivered-scope)
+2. [Technical Design and Implementation](#2-technical-design-and-implementation)
+   1. [Architecture](#21-architecture)
+   2. [Key Modules](#22-key-modules)
+   3. [Key Features and Design Decisions](#23-key-features-and-design-decisions)
+   4. [Data Model and Security](#24-data-model-and-security)
+3. [Analysis of Challenges and Solutions](#3-analysis-of-challenges-and-solutions)
+4. [Testing and Validation](#4-testing-and-validation)
+   1. [Testing Strategy](#41-testing-strategy)
+   2. [Unit and Integration Tests](#42-unit-and-integration-tests)
+   3. [UI Tests](#43-ui-tests)
+   4. [Manual Robustness Testing](#44-manual-robustness-testing)
+   5. [Security Rules Testing](#45-security-rules-testing)
+   6. [Validation with Users](#46-validation-with-users)
+5. [Limitations and Future Work](#5-limitations-and-future-work)
+6. [Conclusion](#6-conclusion)
+7. [References](#7-references)
+
+---
+
+## 1. Introduction and Delivered Scope
+
+### 1.1 Introduction
+
+s-CPD is an Android app for university co-curricular activities. Students discover and book events, check in and track their points; club organisers create events and record attendance; administrators approve events and keep the system accountable. Every booking, check-in and point can be traced.
+
+### 1.2 Delivered Scope
+
+R1–R6 work end to end for students, clubs and administrators, together with both own features. Table 1 summarises delivery; every story, with notes and the reasons for anything skipped, is in [user-stories.md](user-stories.md).
+
+<!-- TODO: fill in the [?] cells. Story totals come from research.md. user-stories.md does not yet list R3, most of R4, or R5-S12 and R5-S13: add them there too. -->
+
+| Area | Owner | Stories (Must / Nice) | Delivered | Partly | Skipped | Main gap or note |
+|---|---|---|---|---|---|---|
+| R1 Event approval | Sanjanaah | 11 (8 / 3) | 10 | 0 | 1 | R1-S10 offline drafts (Nice) |
+| R2 Marketplace and booking | Sanjanaah | 13 (10 / 3) | 11 | 1 | 1 | R2-S7 overlap checked in the app only; R2-S12 no-shows (Nice) |
+| R3 Secure attendance | Ziad | 14 (11 / 3) | [?] | [?] | [?] | [?] |
+| R4 Online and offline | Ziad & Shreya | 26 (20 / 6) | [?] | [?] | [?] | R4-S12, S13 skipped (Nice) |
+| R5 Points and progress | Shreya | 17 (13 / 4) | [?] | 4 | [?] | R5-S3, S10, S11, S15 partly delivered |
+| R6 Roles and access | Shuming | 22 (19 / 3) | 22 | 0 | 0 | |
+| Own feature: Smart reminders | Member 1 | in R4-S21, R2-S5 | Yes | | | 3-hour reminder, "Can't make it", waitlist notification |
+| Own feature: Gamification | Shreya | in R5 | Yes | | | [?] |
+| **Total** | | **103 (81 / 22)** | **[?]** | **[?]** | **[?]** | |
+
+*Table 1: Delivered scope by requirement.*
+
+**Own features.** *Smart reminders* notify a student 3 hours before a booked event, with a "Can't make it" button that releases the place to the waitlist. *Gamification* shows point badges, a points target, category progress and achievement medals, without becoming a separate points ledger.
+
+---
+
+## 2. Technical Design and Implementation
+
+### 2.1 Architecture
+
+The app follows the Model–View–ViewModel (MVVM) pattern recommended in Android's architecture guide (Android Developers, 2026), with a repository layer between the ViewModels and Firebase (Figure 1).
+
+```mermaid
+flowchart TB
+    subgraph UI["View: Jetpack Compose screens"]
+        S1["Student: Marketplace, Event details,<br/>My events, Check-in, Points"]
+        S2["Club: Create event, My events,<br/>Show code, Attendance"]
+        S3["Admin: Approval queue,<br/>Accounts, Audit log"]
+    end
+    subgraph VM["ViewModel: one per screen, UI state as StateFlow"]
+        V1["EventDetailsViewModel, CreateEventViewModel,<br/>MarketplaceViewModel, StudentCheckInViewModel, ..."]
+    end
+    subgraph RULES["Rules: plain Kotlin, unit-tested"]
+        R1["EventValidation, BookingRules,<br/>MarketplaceSearch, Recommender,<br/>ReminderRules, WaitlistPlaceRules,<br/>CheckInVerifier"]
+    end
+    subgraph REPO["Repository interfaces"]
+        I1["EventRepository, BookingRepository,<br/>AuthRepository, AttendanceRepository,<br/>PointsRepository, NetworkMonitor"]
+    end
+    subgraph IMPL["Implementations"]
+        F1["Firebase*Repository<br/>(transactions)"]
+        L1["Room database<br/>(offline check-ins)"]
+        K1["Android Keystore<br/>(check-in signing key)"]
+        FK["Fake*Repository<br/>(in memory, for tests)"]
+    end
+    subgraph BG["Background work: WorkManager"]
+        W1["ReminderWorker,<br/>WaitlistPlaceWorker,<br/>CheckInSyncWorker"]
+    end
+    subgraph FB["Firebase"]
+        A1["Authentication"]
+        D1["Cloud Firestore<br/>+ security rules"]
+        CF["Cloud Functions<br/>(points, appeals, notifications)"]
+    end
+    UI -- "user actions" --> VM
+    VM -- "StateFlow&lt;UiState&gt;" --> UI
+    VM --> RULES
+    VM --> REPO
+    BG --> REPO
+    REPO -. "implemented by" .-> IMPL
+    F1 --> A1
+    F1 --> D1
+    F1 --> CF
+    L1 -. "synced by CheckInSyncWorker" .-> D1
+```
+
+*Figure 1: s-CPD architecture. Screens only draw state; ViewModels depend on repository interfaces, so Firebase can be replaced by in-memory fakes in tests.*
+
+**View.** Every screen is a Jetpack Compose function that only draws state and forwards user actions; there is no business logic in the UI.
 
-|  | Member 1  | Member 2 | Member 3 | Member 4  |
-| :---- | :---- | :---- | :---- | :---- |
-| Area built  | R1 club events and approval, R2 marketplace and booking, Reminders (own feature) | R3 QR and attendance  | R4-R5 student events, points, offline  | R6 roles and auth, Firebase, admin queue, security rules |
-| UI tests | Create Event, Event details (book, waitlist) | QR generate and check-in screens | Student My events, points screens | Login (exists), admin queue |
-| README | Feature list for R1, R2, Reminders \+ demo tips | Feature list for R3 \+ camera/QR notes | Feature list for R4-R5 | Main owner: build and run, Firebase setup, test accounts, publishing rules, running tests, credits |
-| Report  | Section 2 and 5 lead; R1/R2/Reminders parts of 3 and 6  | R3 parts of 3, 6 and 7  | R4/R5 parts of 3, 6 and 7; section 7 lead  | Section 4; rules testing in 6; section 1  |
-| Final pass  | Assembles report, checks word count  | Proofreads | Checks evidence table is complete  | Tests README on a fresh clone  |
+**ViewModel.** Each screen has one ViewModel exposing a single immutable UI state through a `StateFlow`, so a rotation rebuilds the screen from the same state and typed input is never lost. Loading, error and offline cases are explicit sealed states.
 
-Things to settle:
+**Repository.** ViewModels depend on interfaces such as `EventRepository` and `BookingRepository`, not on Firebase, so tests swap in in-memory fakes.
 
-- Member 4 runs the security-rules test table in the Rules Playground and saves screenshots（done）
+**Rules as plain Kotlin.** Business rules live in small objects with no Android code (for example `EventValidation`, `BookingRules`, `ReminderRules`), unit-tested directly and shared by ViewModels and background workers, so a rule changes in one place.
 
-**2\. Manual robustness testing** 
+**Wiring and background work.** `AppContainer` creates the repositories once, and `AppViewModelProvider.Factory` builds each ViewModel. Reminders, waitlist notifications and check-in sync use WorkManager, so they survive the app being closed.
 
-Everyone runs the same 6 checks on their own screens (Pixel 2 emulator, Android 12+) and logs results in one shared evidence table.
+**Why MVVM.** MVP needs more manual lifecycle handling, and MVI adds complexity this project did not need. MVVM with interfaces made the app easy to extend: a new screen needs a ViewModel, one factory entry and a route. When the waitlist, swap and reminders were added after the first release, no existing screen had to be restructured.
 
-1. No network: Airplane mode on, try to load, save and book; then turn it off again.  
-2. Rotation: rotate mid-form or with a dialog open; input must be kept.  
-3. Invalid input: blank fields, letters in number fields, very long text, impossible dates (31/02).  
-4. Double tap: tap Save, Book or Approve twice quickly; no duplicates.  
-5. Leave and return: Home, open other apps, come back; back navigation mid-task.  
-6. Wrong role or permission: student trying club/admin actions; notification or camera permission denied.
+### 2.2 Key Modules
 
-| Member | Screens to test |
-| :---- | :---- |
-| Member 1 | Create events (drafts, copy), club My events (cancel), Marketplace (search, filters), Event details (book, swap, waitlist, cancel), reminder notification and "Can't make it" |
-| Member 2 | QR generate (club), QR scan/check-in (student), attendance list, camera permission denied, expired or wrong QR |
-| Member 3 | Student My events (attendance states, waiting for sync), points history and totals, cached data shown offline after restart |
-| Member 4 | Login/logout (wrong password, no network), role routing, admin approval queue (double approve/reject, two admins at once), audit log, Rules Playground denials |
+| Package | Responsibility | Main classes |
+|---|---|---|
+| `ui` | Compose screens per role, navigation | `RoleHomes`, `AppNavHost`, `EventDetailsScreen` |
+| `viewmodel` | Screen state and pure rule objects | `CreateEventViewModel`, `BookingRules`, `Recommender` |
+| `data.repository` | Firebase access and in-memory fakes | `FirebaseBookingRepository`, `FakeBookingRepository` |
+| `data.attendance`, `data.qr` | Check-in codes, signing and verification | `CheckInSigner`, `CheckInVerifier`, `CheckInQrGenerator` |
+| `data.local` | Room database for offline check-ins and sync | `AppDatabase`, `CheckInDao`, `CheckInSyncWorker` |
+| `reminders` | Reminders, "Can't make it", waitlist notifications | `ReminderRules`, `CantMakeItHandler`, `WaitlistPlaceWorker` |
 
-Evidence table format
+*Table 2: Key modules.*
 
-| ID | Screen | Check | Steps | Pass/Fail | Screenshot |
-| :---- | :---- | :---- | :---- | :---- | :---- |
-| R1-M1-01 | Create event | Invalid input | Enter 31/02/2027, tap Save |  | R1-M1-01.png |
+### 2.3 Key Features and Design Decisions
 
-R1- Requirement Analysis number 
+**R1 – Event approval (Member 1).** All form rules sit in `EventValidation`, so the same checks run on every save and are unit-tested. Dates are parsed strictly, so 31/02 is rejected rather than silently becoming 28/02, and capacity and points have upper limits. A rejected, cancelled or expired event can be copied into a new draft, keeping the original for the audit trail.
 
-M1- Member 1
+**R2 – Booking (Member 1).** Booking, cancelling, swapping and the waitlist each run in one Firestore transaction, so two students can never take the last place. When someone cancels, the first student waiting is booked in the same transaction (Figure 2). We chose client transactions over Cloud Functions for bookings: a transaction is atomic, fails cleanly offline and has no cold-start delay, while security rules re-check every write.
 
-01- screenshot number pic
+**R3 – Secure attendance (Member 2).**
+<!-- TODO Member 2: about 150 words. QR rotation and signing, Keystore, why QR over NFC/Bluetooth. -->
 
-Table of Contents
+**R4 – Offline (Member 3).**
+<!-- TODO Member 3: about 150 words. Room, sync worker, 72-hour deadline. -->
 
+**R5 – Points, progress and gamification (Member 3).** Points use an append-only Firestore ledger, so they cannot be silently overwritten or deleted. A student becomes eligible only when the event has ended and attendance is verified, and a deterministic document ID stops the same attendance creating two credits. Corrections and reversals are separate entries: if an administrator changes an event from four to eight points, the original credit stays visible and an adjustment records the old value, new value and reason. The Points screen shows the balance, history, pending reasons and category progress. Security rules stop students and clubs editing the ledger, and scheduled processing, delayed alerts and notification retries run in Cloud Functions because they need trusted backend execution.
+<!-- TODO Member 3: shortened from about 230 words to fit the budget; check it. user-stories.md says the Cloud Functions are not yet deployed and tested end to end (R5-S15): if so, say so here instead of "run in Cloud Functions". -->
 
+**R6 – Roles and access (Member 4).** See Section 2.4.
 
-## 1. Introduction and Project Scope
+**Own feature – Smart reminders (Member 1).** WorkManager posts a reminder 3 hours before a booked event, with a "Can't make it" button that cancels the booking so the place goes to the waitlist. The student who receives that place is told by a local notification: immediately if the app is open, within 15 minutes if it is closed.
 
-### Introduction
+### 2.4 Data Model and Security
 
-s-CPD is an Android-based Student Co-Curricular Participation and Development application designed to support the management of university activities. It provides a centralised platform connecting students, club organisers and administrators, simplifying event management, participation tracking and points allocation. The application aims to improve the organisation and accessibility of activities and events by replacing fragmented manual processes with an integrated digital system. Students can discover and book events, manage their participation and monitor their accumulated points. Club organisers can create and manage events, handle bookings and record attendance, while administrators oversee event approvals and maintain system accountability.
+<!-- TODO Member 4: about 300 words, including R6 (roles, device registration, disabling accounts). Firestore collections (users, events, bookings, auditLog, checkIns, pointsEntries, ...), the role helpers in the rules, existsAfter for the audit entry, and privacy. Add the data model figure (docs/data model.png) if it is up to date. -->
 
-### Delivered Scope
+Figure 2 shows how the client transaction and the security rules work together when a student cancels a booking on an event with a waitlist.
 
-s-CPD is a mobile application for managing student development activities, event participation and verified points. The delivered system covers the six release areas defined in the coursework requirements.
+```mermaid
+sequenceDiagram
+    actor A as Student A
+    participant VM as EventDetailsViewModel
+    participant Repo as FirebaseBookingRepository
+    participant FS as Firestore + security rules
+    participant B as Student B's phone
 
-R1 provides the event approval lifecycle. A club organiser can create a draft, submit it for review and track whether it is pending, approved, rejected, cancelled or expired. An administrator approves or rejects requests with a points value and a reason. Once submitted, event details are locked so that a club cannot quietly change the activity, capacity or points request while it is being reviewed. Approval decisions are recorded in an append-only audit trail.
+    A->>VM: Tap "Cancel booking" and confirm
+    VM->>Repo: cancel(eventId)
+    Note over Repo,FS: One transaction: all reads before any write
+    Repo->>FS: Read event (capacity, waitlist)
+    Repo->>FS: Read A's booking
+    Repo->>Repo: Check A is still CONFIRMED
+    Note over Repo: B's booking is never read (privacy)
+    Repo->>FS: Write A's booking = CANCELLED
+    Repo->>FS: Create B's booking = CONFIRMED, fromWaitlist
+    Repo->>FS: Remove B from the waitlist (bookedCount unchanged)
+    FS->>FS: Rules check every write with getAfter(),<br/>including the 2-hour cut-off
+    alt All three writes allowed
+        FS-->>Repo: Commit
+        Repo-->>VM: Success
+        VM-->>A: "Booking cancelled. Your place has been released."
+        FS-->>B: Bookings listener sees the new booking
+        B->>B: WaitlistPlaceChecker posts "You got a place!"<br/>(within 15 min if the app is closed)
+    else Any write refused, or offline
+        FS-->>Repo: PERMISSION_DENIED or error
+        Repo-->>VM: Nothing changed
+        VM-->>A: Error message, booking kept
+    end
+```
 
-R2 provides the student marketplace. Students can browse approved upcoming events, search and filter them by category, date, club, points and availability, view event details and book a place. Bookings update the event counter in the same Firestore transaction. Full events support a first-in-first-out waitlist. Cancellation can release a place or promote the first waiting student. The application also detects clashes and supports a swap flow where the user confirms the replacement booking.
+*Figure 2: Cancelling a booking on an event with a waitlist. The three writes succeed or fail together, so a place is never lost or given twice, and the rules check the result even if the app has been modified.*
 
-R3 secures attendance. Clubs can display rotating QR or six-digit check-in codes. Students submit a signed check-in from a registered device. The server-side rules and repository validate the event, booking, code window, signature, device and duplicate state. Organisers can mark a student present manually with a reason. Check-ins that cannot be trusted immediately move to a review state instead of receiving points automatically.
+---
 
-R4 provides online and offline support. Check-ins are stored locally when the device is offline and are synchronised later. The application shows sync states, retries failed uploads, keeps bookings in the Room cache and displays an offline warning. The server uses the code counter and event window rather than trusting the phone clock. A 72-hour synchronisation deadline is used for late offline records and no-show processing.
+## 3. Analysis of Challenges and Solutions
 
-R5 provides points and progress. A verified attendance record becomes eligible for points only after the event ends. Students can view their total, history, pending reasons, category totals and progress toward a configured points target. The ledger is append-only. Credits, corrections and reversals remain visible as separate records. Appeals can be submitted by students and resolved by administrators. In-app notifications provide a durable fallback when operating-system or remote push notifications are unavailable. R5 also includes suspicious attendance flags, approved-points correction, invalidation and audit history.
+**Parallel work and merge conflicts.** Early merges conflicted in shared files such as `EventRepository` and the navigation graph, and twice two members built the same feature independently, for example two admin approval queues. We moved to one branch per task, pull requests reviewed by another member, and pulling `main` before new work; duplicates were resolved by keeping one implementation.
 
-R6 provides authentication, role-based navigation, account status and administration. Firebase Authentication handles sign-in and session state. User documents define Student, Club and Admin roles. Firestore rules repeat the role and ownership checks at the backend. Admin actions such as approval, points correction, invalidation, appeal resolution and account actions are attributable and auditable.
+**Keeping bookings consistent.** Many students can book the last place at once, so every booking change runs in a Firestore transaction. Firestore requires all reads before any write, so cancelling and swapping first read the event, the student's booking and the waitlist, check every condition, then write. Privacy added a constraint: a student may not read another student's booking, so the waitlist promotion creates the next student's booking without reading it. Security rules repeat the checks on the server with `getAfter()`, so a modified app cannot overbook.
 
-The additional gamification feature presents event point badges, a points target, category progress and achievement medals such as First Step, Contributor and Well-Rounded where the configured account data and application build provide them. The feature is designed to make progress visible without allowing the presentation layer to become an independent points ledger.
+**Rules bugs that the app hid.** After the rules were published, booking failed with only "Couldn't complete that". Logging the real exception showed `PERMISSION_DENIED`, with two causes: the app matched roles case-insensitively but the rules required an exact spelling, and the waitlist-promotion rule rejected a valid cancel. Both were fixed, failures now log the underlying error, and the lesson was to test client code and server rules together.
 
+**Testing pitfalls.** A unit test for copying an event passed during the day but failed at 23:51, because a 2-hour event starting late at night crosses midnight, which the same-day form rejects; the test now uses fixed times. On the emulator, repeatedly switching Airplane mode left the network half-connected, so such tests were repeated after a Wi-Fi reset rather than recorded as app failures.
 
-The full list of user stories, including their implementation status and justifications for any omitted requirements, is provided in [user-stories.md](user-stories.md).
+<!-- TODO Members 2-4: room for one short challenge each (about 50 words), e.g. QR timing, offline sync. -->
 
+---
 
+## 4. Testing and Validation
 
-# **2.0 Technical Design and Implementation (\~ 450 words)**
+### 4.1 Testing Strategy
 
-The app follows the Model–View–ViewModel (MVVM) pattern recommended in Android's architecture guide, with a repository layer between the ViewModels and Firebase (Figure 1).
+We tested at five levels: unit tests of pure rules, integration tests of ViewModels with fakes, instrumented UI and database tests, manual robustness checks, and a usability study, plus the security rules separately.
 
-**View.** Every screen is a Jetpack Compose function that only draws state and forwards user actions. Screens hold no business logic, so the same rules apply however a screen is reached.
+### 4.2 Unit and Integration Tests
 
-**ViewModel.** Each screen has one ViewModel that exposes a single immutable UI state through a `StateFlow` (for example `CreateEventUiState` or `EventDetailsUiState`). The screen collects it, so a rotation or theme change rebuilds the screen from the same state and typed input is never lost. Loading, error and offline cases are explicit states (a sealed `Loading`, `Loaded`, `Error` type) rather than flags scattered across the UI.
+All 219 local tests pass. Rule objects are tested directly (unit), and ViewModels with fake repositories (integration); an injected clock tests time-based rules such as the 2-hour cut-off without waiting.
 
-**Repository.** ViewModels depend on interfaces (`EventRepository`, `BookingRepository`, `AuthRepository`, `NetworkMonitor`), not on Firebase. `FirebaseEventRepository` and `FirebaseBookingRepository` implement them with Firestore; every booking change runs in a transaction so capacity and the waitlist stay consistent.
 
-**Rules as plain Kotlin.** Business rules live in small objects with no Android code: `EventValidation` (form rules), `BookingRules` (2-hour cut-off, clash detection), `MarketplaceSearch`, `Recommender` and `ReminderRules`. They are unit-tested directly, and the ViewModel, the reminder worker and the screen all call the same function, so a rule changes in one place.
+| Area | Example test files | Tests |
+|---|---|---|
+| R1 events and approval | `CreateEventViewModelTest`, `CopyEventTest` | 58 |
+| R2 marketplace and booking | `BookingSwapTest`, `WaitlistandCancelTest` | 66 |
+| Smart reminders | `RemindersTest`, `WaitlistPlaceTest` | 21 |
+| R3 attendance | `CheckInVerifierTest`, `CheckInSignerTest` | 49 |
+| R5 points and gamification | `PointsLedgerCalculatorTest`, `GamificationTest` | 8 |
+| R6 roles and admin | `LoginViewModelTest`, `ApprovalQueueViewModelTest` | 15 |
+| Shared test fakes | `FakeEventRepositoryEvent` | 2 |
+| **Total** | | **219** |
 
-**Wiring.** `AppContainer` creates the repositories once, and `AppViewModelProvider.Factory` builds each ViewModel, passing navigation arguments such as an event ID through `SavedStateHandle`. Background work (the 3-hour reminder) uses WorkManager, so it survives the app being closed.
+*Table 3: Unit and integration tests by area.*
 
-**Fakes in the main source set.** `FakeEventRepository`, `FakeBookingRepository`, `FakeAuthRepository` and `FakeNetworkMonitor` implement the same interfaces in memory. Keeping them in the main source set lets both unit tests and Compose UI tests use them, and lets us test offline and timeout cases that are hard to reproduce against a live server.
+Edge cases include impossible dates (31/02, 25:00), capacity limits, back-to-back events that must not clash, the last place taken mid-booking, an event filling up during a swap, and "Can't make it" tapped twice.
 
-**Why it is easy to extend.** A new screen needs a ViewModel, one factory entry and a route; existing code is untouched. A new rule is one function in a rule object plus its tests. Replacing Firestore (for example with a REST backend) means writing new repository classes, without changing any ViewModel or screen. When we added the waitlist, booking swap and reminders after the first release, no existing screen had to be restructured.
+### 4.3 UI Tests
 
-*Figure 1: s-CPD architecture: Compose screens → ViewModels (StateFlow) → repository interfaces → Firebase or in-memory fakes.* \[Insert docs/scpd\_architecture\_diagram.png if it is up to date, or an updated version.\]
+14 instrumented tests run on the emulator. 3 Compose UI tests check the login screen (button disabled until both fields are filled, errors shown), and 11 Room tests check the offline check-in database, including duplicate rejection and retry after a failed upload. All tests passed. Other screens were tested manually (Section 4.4).
 
-\[Cite: Android Developers, "Guide to app architecture", in References.\]
 
-# **3.0 Key Features and Design Decisions (\~600 words) (each member 150 words)**  
-\[R1 validation, drafts, copy; R2 transactions for book/swap/waitlist; R3 QR security; R4–R5 offline cache and points; Reminders with WorkManager. Explain why, and alternatives considered (no Cloud Functions on Spark plan, so transactions plus security rules)\]
+### 4.4 Manual Robustness Testing
 
-**R1 – Event approval.** All form rules sit in `EventValidation`, so the same checks run on every save and are unit-tested. Dates are parsed strictly, so 31/02 is rejected rather than silently becoming 28/02, and capacity and points have upper limits. Events move Draft → Pending → Approved or Rejected; a rejected, cancelled or expired event can be copied into a new draft, keeping the original for the audit trail.
+Each member ran six kinds of check on their own screens on a Pixel 2 emulator (Android 12): no network, rotation, invalid input, double taps, leaving and returning, and wrong role or permission. Results and screenshots are in [testing.md](testing/testing.md).
 
-**R2 – Booking.** Booking, cancelling, swapping and the waitlist each run in one Firestore transaction, so two students can never take the last place. When someone cancels, the first student on the waitlist is booked in the same transaction. Without Cloud Functions on the free Spark plan, security rules enforce the same rules on the server.
+<!-- TODO Member 2: add your checks to testing.md and this table. Also fix "Android 17.0" at the top of testing.md to Android 12 (API 31). -->
 
-**R5 – Points and progress** R5 uses an append-only Firestore points ledger so points cannot be silently overwritten or deleted. Students become eligible for points only after the event has ended and their attendance has been verified. Each credit records the event, student, points value, category, reason, actor and server timestamp. Deterministic document IDs prevent duplicate credits when processing is repeated. Corrections and reversals are stored as separate ledger entries, preserving the original history and audit trail. If attendance is invalidated, a linked reversal reduces the student’s net total while keeping the original credit visible. The Points screen displays total points, history, pending reasons, category progress, levels and badges. Pending entries explain whether the app is waiting for synchronisation, review, event completion or processing. Security rules prevent students or clubs from editing ledger entries or awarding themselves points. Appeals, suspicious-attendance flags, notifications and corrections are recorded with accountable actors and reasons.
+| Member | Area | Checks | Passed |
+|---|---|---|---|
+| Member 1 | R1, R2, reminders | 15 | 15 |
+| Member 2 | R3 | [?] | [?] |
+| Member 3 | R5, gamification | 14 | 14 |
+| Member 4 | R6, admin | 10 | 10 |
 
-**Own feature – Gamification and milestone badges.** The app turns verified participation into visible progress through levels, badges and category-based achievement tracking. Students can see their current total, progress toward the next level, completed categories and badges earned for milestones such as attending events, contributing consistently or reaching leadership-related targets. This gives students immediate feedback beyond a simple points number and encourages continued participation. The progress display updates when points are credited or reversed, so the level and badges always reflect the student’s current balance. Reversals can therefore reduce progress or remove a badge when the underlying attendance is invalidated. Gamification was chosen because it encourages engagement without changing the core points rules or giving students additional administrative privileges. A leaderboard was considered, but rejected because it could expose comparative student performance and create unnecessary privacy concerns.
+*Table 4: Manual robustness checks.*
 
-**Own feature – Smart reminders.** WorkManager posts a reminder 3 hours before a booked event, with a "Can't make it" button that cancels the booking so the place goes to the waitlist.
+Testing found two real defects, both in the security rules (Section 3), which unit tests with fakes could not have caught.
 
-# **4.0 Data Model and Security (\~ 350 words)**   
-\[Firestore collections; security rules (role checks, existsAfter for the audit doc); privacy (next waitlisted student's booking not read)\]
+<img src="testing/images/RB-M1-04.png" alt="Event form kept after a failed offline save" width="220">
 
-# **5.0 Analysis of Challenges and Solutions (\~ 450 words)**   
-\[Merge conflicts and duplicated work; transaction rule (all reads before writes); midnight test bug; Spark plan limits\]
+*Figure 3: The event form keeps everything typed after a failed offline save (RB-M1-04).*
 
-**Parallel work and merge conflicts.** Four people worked on one codebase, and early merges conflicted in shared files such as `EventRepository`, its fake and the navigation graph. Twice, two members built the same feature independently, for example two admin approval queues. We moved to one branch per task, a pull request reviewed by another member before merging into `main`, and a rule of pulling `main` before starting new work. Duplicates were resolved by keeping one implementation and deleting the other, so the final app has a single approval queue.
+### 4.5 Security Rules Testing
 
-**Consistency without a server.** The free Spark plan has no Cloud Functions, so the client has to keep capacity and the waitlist correct while many students book at once. We used Firestore transactions for every booking change. Firestore requires every read in a transaction to happen before any write, so cancelling and swapping first read the event, both bookings and the waitlist, check every condition, and only then write. A further constraint came from privacy: a student may not read another student's booking, so the waitlist promotion is designed never to read the next student's booking, only to create it. Security rules then repeat the checks on the server using `getAfter()`, so a modified app cannot overbook or self-approve.
+18 rule cases were tested in the Firebase Rules Playground, each as a pair: a request that must be denied and a valid control that must be allowed, to show the rules block the right requests rather than everything. All 18 passed ([rules test table](part2Firestore%20Security%20Rules%20Test.md)).
 
-**Rules bugs that the app hid.** After the rules were published, booking failed with only "Couldn't complete that". Logging the real exception showed `PERMISSION_DENIED`. Two causes were found: the app matched roles case-insensitively but the rules required an exact spelling, and the rule for cancelling with a waitlist rejected a valid promotion. Both were fixed in the rules, and the failure now logs the underlying error. The lesson was that client and server rules must be tested together, not separately.
+<!-- TODO Member 4: expand if you want (about 60 more words). Case 7's control says "Admin / Club adds an audit log entry": since the rules fix, only an admin can, so update that row. -->
 
-**Time-dependent tests.** A unit test for copying an event passed during the day but failed at 23:51, because a 2-hour event starting late at night crosses midnight, which the same-day form rejects. The test now uses fixed times, and the same-day limit is recorded under Limitations.
+### 4.6 Validation with Users
 
-**Testing on the emulator.** Repeatedly switching Airplane mode left the emulator's network in a half-connected state, so some failures were the emulator rather than the app. We repeated such tests after a Wi-Fi reset and cold boot, and did not record them as app failures.
+Five students who had not used s-CPD completed three tasks on a Pixel 2 emulator while thinking aloud, then answered the System Usability Scale (SUS) questionnaire anonymously (Brooke, 1996). Targets come from our Part 1 usability requirements.
 
-\[Check with Member 4: the repo has a `functions` folder and points correction calls a Cloud Function. If the project was moved to the paid Blaze plan, change "no Cloud Functions" to explain which parts use them and why bookings still use transactions.\]
+| Measure | Target | Result | Met |
+|---|---|---|---|
+| T1 Book an event: completed, median time | ≤ 60 s | 5/5, 35 s (30–38 s) | Yes |
+| T2 Cancel the booking: completed, median time | ≤ 60 s | 5/5, 27 s (23–36 s) | Yes |
+| T3 Create and submit an event: completed, median time | ≤ 3 min | 5/5, 92 s (62–106 s) | Yes |
+| Mean SUS score | ≥ 68 (average) | 96 (92.5–100) | Yes |
 
-# **6.0 Testing and Validation (\~ 550 words) (ALL)**  
-\[Unit test count 210+) and edge cases (31/02, capacity limits, cutoff, clashes); UI tests; manual robustness summary; rules tests; 1–2 screenshots as figures\]
+*Table 5: Usability results.*
 
-**Member 1 (R1, R2, reminders).** About 145 of the project's unit tests cover these areas, including edge cases: impossible dates (31/02, 29/02 in a non-leap year, 25:00), capacity and title limits, back-to-back events that must not count as a clash, the last place being taken by someone else mid-booking, an event filling up during a swap (the old booking must be kept), and "Can't make it" tapped twice (cancels only once). The tests use in-memory fakes and an injected clock, so time-based rules such as the 2-hour cut-off are tested without waiting. 210 unit tests in total passed. 
+Every participant met every target. The main issue was **finding things**: four of five hesitated when moving between sections or finding a club's events, and one found filling the event form slow. We therefore plan clearer navigation from the home screen and a filter by club as in the Part 1 design. The sample was small, participants were classmates, which likely inflated the SUS scores, and they used a mouse instead of touch.
 
-Manual robustness testing used [X] checks on a Pixel 2 emulator (Android 17), covering invalid input, no network, rotation, double taps and the booking rules (Table X; full table in `docs/testing.md`). X of X passed after fixes. \[MIGHT ADD MORE\]. Testing found two real defects, both in the security rules (Section 5), which unit tests with fakes could not have caught. Figure X shows the form kept after a failed offline save.
+---
 
-# **7.0 Limitations and Future Work**
+## 5. Limitations and Future Work
 
-Despite implementing the core event management, booking, attendance and points functionalities, several limitations remain.
+**Events cannot cross midnight.** An event must start and end on the same day. Future work: separate start and end dates.
 
-Firstly, events cannot currently extend across midnight. The system assumes that an event's start and end times fall on the same calendar day, limiting its suitability for overnight activities. Future development could introduce date-time based event scheduling to support multi-day and overnight events.
+**Clash detection runs in the app only.** Security rules cannot search a student's other bookings, so a modified app could book two overlapping events. This only affects that student's own schedule: capacity, the cut-off and waitlist order are still enforced on the server. Future work: a server-side check.
 
-Secondly, booking clash detection is performed on the client side. Although this provides immediate feedback when students attempt to book overlapping events, it is less reliable against concurrent requests or attempts to bypass application-level validation. Moving clash validation to the backend would provide stronger consistency and prevent conflicting bookings across devices.
+**Waitlist IDs are readable.** Any signed-in user can read an event document, including the student IDs on its waitlist; the app never shows them, but a modified app could. Future work: a restricted waitlist collection.
 
-Thirdly, waitlist identifiers are visible in parts of the application. Exposing these identifiers provides unnecessary technical information to users and could create confusion. Future improvements should display clearer queue positions and status messages instead.
+**Waitlist notifications can be delayed.** The server's booking notification only reacts to updated bookings, and a promotion usually creates a new one, so the app itself notifies the student: within about 15 minutes if it is closed. Future work: trigger the server notification on new bookings too.
 
-Finally, the project does not include a comprehensive automated test suite for Firestore security rules. Although manual testing was conducted using Club, Admin and Student accounts, manual checks cannot cover every possible permission scenario. Automated security rules tests using the Firebase Emulator Suite would provide more systematic verification of role-based access and unauthorised operations.
+**No automated security rules tests.** The rules were tested manually; automated tests with the Firebase Emulator Suite would cover more cases.
 
-Future work should prioritise backend validation, improved event scheduling, clearer user-facing information and automated testing. Additional testing across different Android devices and network conditions would also improve reliability and confidence in the system.
+**Limited UI automation and user sample.** Only the login screen has automated UI tests, and five classmates on an emulator is a small, friendly sample. Future work: Compose tests for the booking flow, and user testing on real phones.
 
-# **8.0 Conclusion (\~ 100 words)**   
-\[Short summary\] 
+<!-- TODO Members 2-4: room for one short limitation each. -->
 
-**References**   
+---
+
+## 6. Conclusion
+
+<!-- TODO: about 100 words, written last. Suggested points: all six requirements delivered (X of 103 stories); bookings, attendance and points kept consistent by transactions and server rules; 210 passing tests plus manual and user testing; the main gaps and next steps. -->
+
+---
+
+## 7. References
+
+<!-- TODO: Harvard style, alphabetical. Add libraries (e.g. ZXing, CameraX, MPAndroidChart) and any tutorials used. Check the access dates. -->
+
+Android Developers (2026) *Guide to app architecture*. Available at: https://developer.android.com/topic/architecture 
+
+Brooke, J. (1996) 'SUS: A quick and dirty usability scale', in Jordan, P.W., Thomas, B., Weerdmeester, B.A. and McClelland, I.L. (eds) *Usability Evaluation in Industry*. London: Taylor & Francis, pp. 189–194.
+
+Firebase (2026) *Transactions and batched writes*. Available at: https://firebase.google.com/docs/firestore/manage-data/transactions 
+
+Firebase (2026) *Get started with Cloud Firestore Security Rules*. Available at: https://firebase.google.com/docs/firestore/security/get-started 
+
+---
