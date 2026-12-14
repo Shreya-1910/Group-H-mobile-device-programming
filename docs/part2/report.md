@@ -67,7 +67,7 @@ R1–R6 work end to end for students, clubs and administrators, together with bo
 | R2 Marketplace and booking | Sanjanaah | 13 (10 / 3) | 11 | 1 | 1 | R2-S7 overlap checked in the app only; R2-S12 no-shows (Nice) |
 | R3 Secure attendance | Ziad | 14 (11 / 3) | [?] | [?] | [?] | [?] |
 | R4 Online and offline | Ziad & Shreya | 26 (20 / 6) | [?] | [?] | [?] | R4-S12, S13 skipped (Nice) |
-| R5 Points and progress | Shreya | 17 (13 / 4) | [?] | 4 | [?] | R5-S3, S10, S11, S15 partly delivered |
+| R5 Points and progress | Shreya | 17 (13 / 4) | 17 | 0 | 0 | |
 | R6 Roles and access | Shuming | 22 (19 / 3) | 22 | 0 | 0 | |
 | Own feature: Smart reminders | Member 1 | in R4-S21, R2-S5 | Yes | | | 3-hour reminder, "Can't make it", waitlist notification |
 | Own feature: Gamification | Shreya | in R5 | Yes | | | [?] |
