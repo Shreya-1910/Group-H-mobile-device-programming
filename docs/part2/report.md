@@ -12,7 +12,7 @@
   Sanjanaah Chandra Sekaran (20617662) <br>
   Ziad Ahmed Kamel Elsayed Ragheb Elsebai (20610050) <br>
   Shreyasree Rajanmuthaiya (20595218) <br>
-  Shuming Zhang (20705228) <br><br>
+  Zhang Shuming (20705228) <br><br>
 </p>
 
 ---
