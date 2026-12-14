@@ -166,12 +166,12 @@ flowchart TB
 **R4 – Offline (Member 3).**
 <!-- TODO Member 3: about 150 words. Room, sync worker, 72-hour deadline. -->
 
-**R5 – Points, progress and gamification (Member 3).** Points use an append-only Firestore ledger, so they cannot be silently overwritten or deleted. A student becomes eligible only when the event has ended and attendance is verified, and a deterministic document ID stops the same attendance creating two credits. Corrections and reversals are separate entries: if an administrator changes an event from four to eight points, the original credit stays visible and an adjustment records the old value, new value and reason. The Points screen shows the balance, history, pending reasons and category progress. Security rules stop students and clubs editing the ledger, and scheduled processing, delayed alerts and notification retries run in Cloud Functions because they need trusted backend execution.
-<!-- TODO Member 3: shortened from about 230 words to fit the budget; check it. user-stories.md says the Cloud Functions are not yet deployed and tested end to end (R5-S15): if so, say so here instead of "run in Cloud Functions". -->
+**R5 – Points and Progress.** Points use an append-only Firestore ledger, so they cannot be silently overwritten or deleted. A student becomes eligible only when the event has ended and attendance is verified, and a deterministic document ID stops the same attendance creating two credits. Corrections and reversals are separate entries: if an administrator changes an event from four to eight points, the original credit stays visible and an adjustment records the old value, new value and reason. The Points screen shows the balance, history, pending reasons and category progress. 
 
 **R6 – Roles and access (Member 4).** See Section 2.4.
 
 **Own feature – Smart reminders (Member 1).** WorkManager posts a reminder 3 hours before a booked event, with a "Can't make it" button that cancels the booking so the place goes to the waitlist. The student who receives that place is told by a local notification: immediately if the app is open, within 15 minutes if it is closed.
+**Own feature – Gamification** Students earn progress only from credited points linked to verified attendance. The Points screen displays the student’s total, level, progress toward the configured points target, category breakdown and milestone badges. Badges are awarded for achievements such as attending verified events, reaching points milestones and earning points across multiple categories. If attendance is later invalidated, the reversal reduces the student’s total and recalculates their level, progress and badges. Students cannot award themselves points because credits are created only through authorised backend processing and protected by Firestore security rules.
 
 ### 2.4 Data Model and Security
 
@@ -317,6 +317,8 @@ Every participant met every target. The main issue was **finding things**: four 
 **No automated security rules tests.** The rules were tested manually; automated tests with the Firebase Emulator Suite would cover more cases.
 
 **Limited UI automation and user sample.** Only the login screen has automated UI tests, and five classmates on an emulator is a small, friendly sample. Future work: Compose tests for the booking flow, and user testing on real phones.
+
+**Gamification limitation.** The student’s progress target is configurable, but the level thresholds and badge requirements are currently fixed in the application code. Administrators cannot yet create, edit or configure new levels and badges from the database.
 
 <!-- TODO Members 2-4: room for one short limitation each. -->
 
