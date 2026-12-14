@@ -29,19 +29,19 @@ Tested manually on Pixel 2, Android 17.0 with test accounts for Club, Admin and 
 | RB-M4-12 | Rotation | Admin | Open the approve / type a note or reason, rotate | Dialog stays open and the typed input is kept. [PASS] | ![RB-M4-12](images/RB-M4-12.png) |
 | RB-M4-13 | Invalid input | Admin | In the approve dialog enter points `0`, `11`, higher than requested | A field error each time, nothing saved. [PASS] | ![RB-M4-13](images/RB-M4-13.png) |
 | RB-M4-14 | Double tap | Admin | Open a pending event, tap Approve twice quickly | Event is `APPROVED` once, with exactly one audit entry. [PASS] | ![RB-M4-14](images/RB-M4-14.png) |
-| SR-01 | Points correction | Admin | Change a student’s points from the admin screen | Points change is saved and reflected in the student record. [PASS] | ![SR-01](R5_test_screenshots/AdminChangingPoints.png) |
-| SR-02 | Appeal review | Admin | Review a submitted attendance or points appeal | Appeal review screen is available to the admin. [PASS] | ![SR-02](R5_test_screenshots/AppealReview.png) |
-| SR-03 | Submit appeal | Student | Open an eligible record and submit an appeal | Appeal form is shown and can be submitted. [PASS] | ![SR-03](R5_test_screenshots/AppealScreen.png) |
-| SR-04 | Badges guide | Student | Open the badges guide | Badge requirements and guidance are displayed. [PASS] | ![SR-04](R5_test_screenshots/Badge_Guide.png) |
-| SR-05 | Pending points after cancellation | Student | View points after an event is cancelled | Points remain pending or are handled according to the cancellation state. [PASS] | ![SR-05](R5_test_screenshots/Pending points(Event cancellation).png) |
-| SR-06 | Pending appeal | Student | View an appeal after submission while it awaits review | Appeal is shown as pending. [PASS] | ![SR-06](R5_test_screenshots/PendingAppeal.png) |
-| SR-07 | Pending points after successful appeal | Student | View points after an appeal succeeds while the event is still pending | Points remain pending until the event ends. [PASS] | ![SR-07](R5_test_screenshots/PendingPoints_waitingForEventToEnd_afterSuccessfulAppeal.png) |
-| SR-08 | Points notifications | Student | Open points notifications | Points-related notification is displayed. [PASS] | ![SR-08](R5_test_screenshots/Points_Notifications.png) |
-| SR-09 | Points history | Student | Open points history | Previous points transactions are listed. [PASS] | ![SR-09](R5_test_screenshots/PointsHistory.png) |
-| SR-10 | Progress categories | Student | Open progress by category | Category progress is displayed. [PASS] | ![SR-10](R5_test_screenshots/Progress+categories.png) |
-| SR-11 | Successful appeal | Student | View the result after an appeal is approved | Successful appeal outcome is shown. [PASS] | ![SR-11](R5_test_screenshots/SuccessfulAppeal.png) |
-| SR-12 | Total points, level and badges | Student | Open the points summary | Total points, level and earned badges are displayed. [PASS] | ![SR-12](R5_test_screenshots/Total points+level+badges.png) |
-| SR-13 | Updated marketplace points | Student | Return to the marketplace after points are updated | Updated points are shown in the marketplace. [PASS] | ![SR-13](R5_test_screenshots/UpdatedPoints_MarketPlace.png) |
-| SR-14 | Pending points before event end | Student | View points while waiting for the event to end | Points are shown as pending until the event ends. [PASS] | ![SR-14](R5_test_screenshots/WaitingForEventToEnd_PendingPoints.png) |
+| RB-M3-01 | Points correction | Admin | Change a student’s points from the admin screen | Points change is saved and reflected in the student record. [PASS] | ![SR-01](R5_test_screenshots/AdminChangingPoints.png) |
+| RB-M3-02 | Appeal review | Admin | Review a submitted attendance or points appeal | Appeal review screen is available to the admin. [PASS] | ![SR-02](R5_test_screenshots/AppealReview.png) |
+| RB-M3-03 | Submit appeal | Student | Open an eligible record and submit an appeal | Appeal form is shown and can be submitted. [PASS] | ![SR-03](R5_test_screenshots/AppealScreen.png) |
+| RB-M3-04 | Badges guide | Student | Open the badges guide | Badge requirements and guidance are displayed. [PASS] | ![SR-04](R5_test_screenshots/Badge_Guide.png) |
+| RB-M3-05 | Pending points after cancellation | Student | View points after an event is cancelled | Points remain pending or are handled according to the cancellation state. [PASS] | ![SR-05](R5_test_screenshots/Pending points(Event cancellation).png) |
+| RB-M3-06 | Pending appeal | Student | View an appeal after submission while it awaits review | Appeal is shown as pending. [PASS] | ![SR-06](R5_test_screenshots/PendingAppeal.png) |
+| RB-M3-07 | Pending points after successful appeal | Student | View points after an appeal succeeds while the event is still pending | Points remain pending until the event ends. [PASS] | ![SR-07](R5_test_screenshots/PendingPoints_waitingForEventToEnd_afterSuccessfulAppeal.png) |
+| RB-M3-08 | Points notifications | Student | Open points notifications | Points-related notification is displayed. [PASS] | ![SR-08](R5_test_screenshots/Points_Notifications.png) |
+| RB -M3-09 | Points history | Student | Open points history | Previous points transactions are listed. [PASS] | ![SR-09](R5_test_screenshots/PointsHistory.png) |
+| RB-M3-10 | Progress categories | Student | Open progress by category | Category progress is displayed. [PASS] | ![SR-10](R5_test_screenshots/Progress+categories.png) |
+| RB-M3-11 | Successful appeal | Student | View the result after an appeal is approved | Successful appeal outcome is shown. [PASS] | ![SR-11](R5_test_screenshots/SuccessfulAppeal.png) |
+| RB-M3-12 | Total points, level and badges | Student | Open the points summary | Total points, level and earned badges are displayed. [PASS] | ![SR-12](R5_test_screenshots/Total points+level+badges.png) |
+| RB-M3-13 | Updated marketplace points | Student | Return to the marketplace after points are updated | Updated points are shown in the marketplace. [PASS] | ![SR-13](R5_test_screenshots/UpdatedPoints_MarketPlace.png) |
+| RB-M3-14 | Pending points before event end | Student | View points while waiting for the event to end | Points are shown as pending until the event ends. [PASS] | ![SR-14](R5_test_screenshots/WaitingForEventToEnd_PendingPoints.png) |
 
 
