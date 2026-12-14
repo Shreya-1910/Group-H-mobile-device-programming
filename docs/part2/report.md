@@ -65,7 +65,7 @@ R1–R6 work end to end for students, clubs and administrators, together with bo
 |---|---|---|---|---|---|---|
 | R1 Event approval | Sanjanaah | 11 (8 / 3) | 10 | 0 | 1 | R1-S10 offline drafts (Nice) |
 | R2 Marketplace and booking | Sanjanaah | 13 (10 / 3) | 11 | 1 | 1 | R2-S7 overlap checked in the app only; R2-S12 no-shows (Nice) |
-| R3 Secure attendance | Ziad | 14 (11 / 3) | [?] | [?] | [?] | [?] |
+| R3 Secure attendance | Ziad | 14 (11 / 3) | 11 | 1 | 2 | R3-S12 location and R3-S14 check-out skipped (Nice); R3-S13 partly |
 | R4 Online and offline | Ziad & Shreya | 26 (20 / 6) | [24] | [0] | [2] | R4-S12, S13 skipped (Nice) |
 | R5 Points and progress | Shreya | 17 (13 / 4) | 17 | 0 | 0 | |
 | R6 Roles and access | Shuming | 22 (19 / 3) | 22 | 0 | 0 | |
@@ -160,8 +160,7 @@ flowchart TB
 
 **R2 – Booking (Member 1).** Booking, cancelling, swapping and the waitlist each run in one Firestore transaction, so two students can never take the last place. When someone cancels, the first student waiting is booked in the same transaction (Figure 2). We chose client transactions over Cloud Functions for bookings: a transaction is atomic, fails cleanly offline and has no cold-start delay, while security rules re-check every write.
 
-**R3 – Secure attendance (Member 2).**
-<!-- TODO Member 2: about 150 words. QR rotation and signing, Keystore, why QR over NFC/Bluetooth. -->
+**R3 – Secure attendance (Member 2).** The club phone shows a QR code and a six-digit fallback code that change every 15 seconds. Both are an HMAC of a per-event secret that only the owning club can read, so a screenshot sent to an absent friend stops working within about 30 seconds. Each check-in is signed with a private key kept in the student's Android Keystore, and the public key is registered once, which ties the record to one student and one phone. As the Spark plan has no Cloud Functions, the club phone verifies every Pending check-in (code, server-stamped time window, booking, signature and duplicates) and saves Verified, Rejected or Needs review together with an append-only audit entry. Firestore rules stop students setting their own status. We chose QR over NFC or Bluetooth because every phone has a camera, no extra hardware is needed, and the typed code still works on emulators and phones whose camera cannot scan.
 
 **R4 – Offline (Member 3).**
 <!-- TODO Member 3: about 150 words. Room, sync worker, 72-hour deadline. -->
@@ -234,7 +233,10 @@ sequenceDiagram
 
 **Real-time Stream Termination and Logout Crash Resilience.** 
 The Admin Console maintains live Firestore snapshot listeners (`getAuditLogs()`) using Kotlin `callbackFlow`. When an administrator signed out, active background listeners immediately received `PERMISSION_DENIED` errors due to revoked authentication credentials. Initially, listeners invoked `close(error)` on failure, propagating unhandled `FirebaseFirestoreException` instances to `Dispatchers.Main` and causing fatal application crashes during logout transitions. We refactored error handling across all repository snapshot listeners to emit cached or empty state before closing flows gracefully (`if (error != null) { trySend(...); close(); return@addSnapshotListener }`). This eliminated uncaught main-thread exceptions, ensuring seamless, crash-free user sign-out while maintaining robust real-time data synchronization during active sessions.
-<!-- TODO Members 2-4: room for one short challenge each (about 50 words), e.g. QR timing, offline sync. -->
+
+**Check-ins stuck on Pending.** After the rules were tightened, every check-in stayed Pending. One rule rejected a newly added field, and the club's audit entry could only be written once per check-in, which blocked a second attempt after a wrong code. We now write one audit entry per attempt and retest the full flow on two emulators after each rules change.
+
+<!-- TODO Members 3-4: room for one short challenge each (about 50 words), e.g. offline sync. -->
 
 ---
 
@@ -246,7 +248,7 @@ We tested at five levels: unit tests of pure rules, integration tests of ViewMod
 
 ### 4.2 Unit and Integration Tests
 
-All 219 local tests pass. Rule objects are tested directly (unit), and ViewModels with fake repositories (integration); an injected clock tests time-based rules such as the 2-hour cut-off without waiting.
+All 247 local tests pass. Rule objects are tested directly (unit), and ViewModels with fake repositories (integration); an injected clock tests time-based rules such as the 2-hour cut-off without waiting.
 
 
 | Area | Example test files | Tests |
@@ -255,10 +257,11 @@ All 219 local tests pass. Rule objects are tested directly (unit), and ViewModel
 | R2 marketplace and booking | `BookingSwapTest`, `WaitlistandCancelTest` | 66 |
 | Smart reminders | `RemindersTest`, `WaitlistPlaceTest` | 21 |
 | R3 attendance | `CheckInVerifierTest`, `CheckInSignerTest` | 49 |
+| R4 offline and sync | `OfflineCheckInTest` | 13 |
 | R5 points and gamification | `PointsLedgerCalculatorTest`, `GamificationTest` | 23|
 | R6 roles and admin | `LoginViewModelTest`, `ApprovalQueueViewModelTest` | 15 |
 | Shared test fakes | `FakeEventRepositoryEvent` | 2 |
-| **Total** | | **234** |
+| **Total** | | **247** |
 
 *Table 3: Unit and integration tests by area.*
 
@@ -273,12 +276,10 @@ Edge cases include impossible dates (31/02, 25:00), capacity limits, back-to-bac
 
 Each member ran six kinds of check on their own screens on a Pixel 2 emulator (Android 12): no network, rotation, invalid input, double taps, leaving and returning, and wrong role or permission. Results and screenshots are in [testing.md](testing/testing.md).
 
-<!-- TODO Member 2: add your checks to testing.md and this table. Also fix "Android 17.0" at the top of testing.md to Android 12 (API 31). -->
-
 | Member | Area | Checks | Passed |
 |---|---|---|---|
 | Member 1 | R1, R2, reminders | 15 | 15 |
-| Member 2 | R3 | [?] | [?] |
+| Member 2 | R3 | 10 | 10 |
 | Member 3 | R5, gamification | 14 | 14 |
 | Member 4 | R6, admin | 10 | 10 |
 
@@ -329,7 +330,9 @@ Every participant met every target. The main issue was **finding things**: four 
 
 **Gamification limitation.** The student’s progress target is configurable, but the level thresholds and badge requirements are currently fixed in the application code. Administrators cannot yet create, edit or configure new levels and badges from the database.
 
-<!-- TODO Members 2-4: room for one short limitation each. -->
+**Attendance cannot prove who holds the phone.** A code relayed live within 30 seconds, or a friend carrying the student's unlocked phone, can still pass, and check-ins stay Pending until the club's check-in screen is open. Future work: verification in Cloud Functions and the optional fingerprint check (R4-S12).
+
+<!-- TODO Members 3-4: room for one short limitation each. -->
 
 ---
 
