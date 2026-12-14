@@ -28,6 +28,20 @@ A table to show what has been delivered and what has been skipped with justifica
 | R2-S11 | Sanjanaah | Recommendations | Nice | Delivered | “For you” row |
 | R2-S12 | Sanjanaah | Repeated no-shows | Nice | Skipped | Depends on attendance data from R3/R4 and an agreed penalty policy |
 | R2-S13 | Sanjanaah | View booking numbers | Nice | Delivered | “Booked X of Y” and waitlist count |
+| R3-S1 | Ziad | Start check-in | Must | Delivered | Show code and Hide code; each display recorded in the session log |
+| R3-S2 | Ziad | Scan to check in | Must | Delivered | CameraX and ZXing; result shown within about 2 s when the club screen is open |
+| R3-S3 | Ziad | Typing the code | Must | Delivered | 6-digit fallback; a wrong code can be retried, and 5 wrong codes lock entry for 60 s |
+| R3-S4 | Ziad | Clear failure reasons | Must | Delivered | Specific message and next step for each reason (wrong or expired code, no booking, wrong phone) |
+| R3-S5 | Ziad | Live attendance list | Must | Delivered | Counts for Verified, Pending, Needs review and Rejected, plus scans per code display |
+| R3-S6 | Ziad | Mark present manually | Must | Delivered | Reason required; audit entry written in the same batch |
+| R3-S7 | Ziad | Screenshot sent to an absent friend | Must | Delivered | Codes rotate every 15 s, valid for up to 30 s; offline codes must appear in the session log |
+| R3-S8 | Ziad | Checking in outside the event time | Must | Delivered | Server-stamped time and signed window counter, not the phone clock |
+| R3-S9 | Ziad | Forged code | Must | Delivered | HMAC with a per-event secret readable only by the owning club |
+| R3-S10 | Ziad | Checking in for a friend | Must | Delivered | Check-in signed with the phone's Keystore key; a different phone is rejected |
+| R3-S11 | Ziad | Check-in without a booking | Must | Delivered | Goes to Needs review with the reason "No booking"; the organiser decides |
+| R3-S12 | Ziad | Faked location | Nice | Skipped | See justification below |
+| R3-S13 | Ziad | Club marking absent friends present | Nice | Delivered, with a gap | Manual marks need a reason and are audit-logged; no automatic alert when a club marks many students by hand |
+| R3-S14 | Ziad | Check-out | Nice | Skipped | See justification below |
 | R4-S1 | Shreya | Offline check-in | Must | Delivered | Check-ins are signed and saved locally while offline, then synchronised when the connection returns. |
 | R4-S2 | Shreya | Sync and status | Must | Delivered | Pending records sync automatically and display clear statuses such as Pending, Syncing, Verified, Needs review, Rejected or Couldn't sync. |
 | R4-S3 | Shreya | Late sync of an on-time scan | Must | Delivered | The signed check-in time determines validity, so an on-time scan can still count when it synchronises later within the allowed deadline. |
@@ -49,6 +63,7 @@ A table to show what has been delivered and what has been skipped with justifica
 | R5-S9 | Shreya | Points cannot be changed directly | Must | Delivered | Direct client-side ledger modifications are prevented; authorised backend operations handle changes. |
 | R5-S10 | Shreya | Progress and categories | Nice | Delivered | Points progress, levels, badges and category progress are displayed for the student. |
 | R5-S11 | Shreya | Credit notification | Nice | Delivered | Students receive in-app notifications for credited points, with notification history and unread-state handling. |
+| R5-S12 | Ziad | Attendance and credit status per event | Must | Delivered | Club sees counts, points each verified student earns, the 72-hour sync note and possible no-shows |
 | R5-S14 | Shreya | Points value fixed at approval | Must | Delivered | Approved points can only be corrected through an authorised admin operation with a reason and audit record. |
 | R5-S15 | Shreya | Invalidate record and reverse points | Must | Delivered | Admins can invalidate attendance records; the original credit remains in history, a reversal is created and the student is notified. |
 | R5-S16 | Shreya | Credit and reversal history | Must | Delivered | Admin-side history supports reviewing credit and reversal records and their associated information. |
@@ -77,6 +92,12 @@ A table to show what has been delivered and what has been skipped with justifica
 | R6-S22 | Shuming | First-time device registration | Must | Delivered | Signing key in Android Keystore; only the public key is sent to the server |
 
 ## Skipped User Stories
+
+- **R3-S12 (Nice-to-have)**  
+  Justification: Location was planned only as a flag, never a block, because indoor GPS is unreliable and emulators report a fixed position. Rotating codes, device signing and the session log already stop remote check-ins, so we spent the time on the Must stories instead. The remaining risk (a code relayed live) is listed in Section 5 of the report.
+
+- **R3-S14 (Nice-to-have)**  
+  Justification: Check-out would double the scanning at the end of every event. Organisers can show the code again later in the event, and each display is recorded in the session log, which gives the same evidence that a student stayed.
 
 - **R4-S12 (Nice-to-have)**  
   Justification: Offline check-ins are already signed with a key in the Android Keystore of the registered phone (R6-S22), and each account can use only one registered phone (R6-S13). Biometric confirmation would add one more check against someone using an unlocked phone, but it only reduces a weakness we already list in the security analysis. We spent the time on the Must stories that protect the whole system (rules, audit log, device registration).
