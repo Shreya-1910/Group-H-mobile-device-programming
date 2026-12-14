@@ -2,19 +2,19 @@
 
 
 ## Table of Contents
-1. [Requirements Analysis (R1–R3)](https://github.com/Shreya-1910/mobile-device-programming#requirements-analysis-r1r3)
-2. [R4: Online and Offline](https://github.com/Shreya-1910/mobile-device-programming#r4-online-and-offline)
-3. [R5: Points and Progress](https://github.com/Shreya-1910/mobile-device-programming#r5-points-and-progress)
-4. [R6: Roles and Access](https://github.com/Shreya-1910/mobile-device-programming#r6-roles-and-access)
-5. [Non-Functional Requirements](https://github.com/Shreya-1910/mobile-device-programming#non-functional-requirements)
-6. [Attendance Security](https://github.com/Shreya-1910/mobile-device-programming#attendance-security-r3-r4)
-7. [Challenges and Assumptions](https://github.com/Shreya-1910/mobile-device-programming#challenges-and-assumptions)
-8. [Justification of Attendance Technology](https://github.com/Shreya-1910/mobile-device-programming#justification-of-attendance-technology)
-9. [Own Features](https://github.com/Shreya-1910/mobile-device-programming#own-features)
-10. [Architecture](https://github.com/Shreya-1910/mobile-device-programming#architecture)
-11. [Design System](https://www.figma.com/design/6z2DTyn9ipP83E4EA2nGPJ/MDP?node-id=194-1302&t=WtO7yMKTm3fSBXUz-4)
-12. [Wireframes](https://github.com/Shreya-1910/mobile-device-programming#wireframes)
 
+1. [Requirements Analysis (R1–R3)](#requirements-analysis-r1r3)
+2. [R4: Online and Offline](#r4-online-and-offline)
+3. [R5: Points and Progress](#r5-points-and-progress)
+4. [R6: Roles and Access](#r6-roles-and-access)
+5. [Non-Functional Requirements](#non-functional-requirements)
+6. [Attendance Security](#attendance-security-r3-r4)
+7. [Challenges and Assumptions](#challenges-and-assumptions)
+8. [Justification of Attendance Technology](#justification-of-attendance-technology)
+9. [Own Features](#own-features)
+10. [Architecture](#architecture)
+11. [Design System](https://www.figma.com/design/6z2DTyn9ipP83E4EA2nGPJ/MDP?node-id=194-1302&t=WtO7yMKTm3fSBXUz-4)
+12. [Wireframes](#wireframes)
 # Requirements Analysis (R1–R3)
 
 R1–R3 has 38 user stories (29 must-have, 9 nice-to-have), including 9 exceptional cases and 10 cheating attempts. The key stories are below; all stories, acceptance criteria and NFRs are in [research.md](docs/Part1/research.md).
