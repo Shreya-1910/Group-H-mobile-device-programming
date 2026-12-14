@@ -246,10 +246,10 @@ All 219 local tests pass. Rule objects are tested directly (unit), and ViewModel
 | R2 marketplace and booking | `BookingSwapTest`, `WaitlistandCancelTest` | 66 |
 | Smart reminders | `RemindersTest`, `WaitlistPlaceTest` | 21 |
 | R3 attendance | `CheckInVerifierTest`, `CheckInSignerTest` | 49 |
-| R5 points and gamification | `PointsLedgerCalculatorTest`, `GamificationTest` | 8 |
+| R5 points and gamification | `PointsLedgerCalculatorTest`, `GamificationTest` | 23|
 | R6 roles and admin | `LoginViewModelTest`, `ApprovalQueueViewModelTest` | 15 |
 | Shared test fakes | `FakeEventRepositoryEvent` | 2 |
-| **Total** | | **219** |
+| **Total** | | **234** |
 
 *Table 3: Unit and integration tests by area.*
 
