@@ -36,17 +36,17 @@ A table to show what has been delivered and what has been skipped with justifica
 | R4-S20 | Shuming | Flag suspicious accounts | Nice | Delivered | Flagged after 3 or more rejected check-ins; an admin decides, the student is not blocked automatically |
 | R5-S1 | Shreya | Total points on home screen | Must | Delivered | Displays the student's accumulated points on the home screen, including the total after reversals. |
 | R5-S2 | Shreya | Points history | Must | Delivered | Displays points entries with their associated event, date, value and status. |
-| R5-S3 | Shreya | When points will be added | Must | Partially Delivered | Pending points and processing information are implemented; the full waiting-period and delayed-processing requirements still need verification. |
+| R5-S3 | Shreya | When points will be added | Must | Delivered | Points remain pending until the event ends and are then credited after attendance verification and processing. |
 | R5-S4 | Shreya | Points only for genuine attendance | Must | Delivered | Credits are generated for verified attendance after an approved event ends; duplicate credits are prevented. |
 | R5-S5 | Shreya | Reversal of points | Must | Delivered | Reversal ledger entries preserve the original credit and reduce the student's total. |
 | R5-S6 | Shreya | Appeals | Nice | Delivered | Students can appeal attendance decisions; appeals have a review status and admin decision process. |
 | R5-S7 | Shreya | Points offline | Must | Delivered | Cached points and history are available offline, with a last-updated timestamp and offline indication. |
 | R5-S8 | Shreya | Cancelled event | Must | Delivered | Cancelled events do not generate eligible points; pending points are handled accordingly. |
 | R5-S9 | Shreya | Points cannot be changed directly | Must | Delivered | Direct client-side ledger modifications are prevented; authorised backend operations handle changes. |
-| R5-S10 | Shreya | Progress and categories | Nice | Partially Delivered | Points progress indicator implemented, but the target is currently hardcoded to 200 and category breakdown/configuration is not fully implemented. |
-| R5-S11 | Shreya | Credit notification | Nice | Partially Delivered | Credit notification functionality is implemented, but complete push delivery and notification-tap behaviour still require end-to-end verification. |
+| R5-S10 | Shreya | Progress and categories | Nice | Delivered | Points progress, levels, badges and category progress are displayed for the student. |
+| R5-S11 | Shreya | Credit notification | Nice | Delivered | Students receive in-app notifications for credited points, with notification history and unread-state handling. |
 | R5-S14 | Shreya | Points value fixed at approval | Must | Delivered | Approved points can only be corrected through an authorised admin operation with a reason and audit record. |
-| R5-S15 | Shreya | Invalidate record and reverse points | Must | Partially Delivered | Admin-side invalidation and reversal logic implemented in the app and Cloud Function code; live Cloud Function deployment and end-to-end testing remain outstanding. |
+| R5-S15 | Shreya | Invalidate record and reverse points | Must | Delivered | Admins can invalidate attendance records; the original credit remains in history, a reversal is created and the student is notified. |
 | R5-S16 | Shreya | Credit and reversal history | Must | Delivered | Admin-side history supports reviewing credit and reversal records and their associated information. |
 | R5-S17 | Shreya | Notifications disabled or failed | Must | Delivered | In-app notification list, unread indicators, read handling and server retry logic implemented. Permission-denied fallback and complete offline and delivery scenarios still need verification. |
 | R6-S1 | Shuming | Student login | Must | Delivered | Firebase Auth; same message for wrong password and unknown email; lockout after 5 attempts |
