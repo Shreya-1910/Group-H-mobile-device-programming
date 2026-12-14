@@ -28,6 +28,10 @@ A table to show what has been delivered and what has been skipped with justifica
 | R2-S11 | Sanjanaah | Recommendations | Nice | Delivered | “For you” row |
 | R2-S12 | Sanjanaah | Repeated no-shows | Nice | Skipped | Depends on attendance data from R3/R4 and an agreed penalty policy |
 | R2-S13 | Sanjanaah | View booking numbers | Nice | Delivered | “Booked X of Y” and waitlist count |
+| R4-S1 | Shreya | Offline check-in | Must | Delivered | Check-ins are signed and saved locally while offline, then synchronised when the connection returns. |
+| R4-S2 | Shreya | Sync and status | Must | Delivered | Pending records sync automatically and display clear statuses such as Pending, Syncing, Verified, Needs review, Rejected or Couldn't sync. |
+| R4-S3 | Shreya | Late sync of an on-time scan | Must | Delivered | The signed check-in time determines validity, so an on-time scan can still count when it synchronises later within the allowed deadline. |
+| R4-S4 | Shreya | Edited or replayed records | Must | Delivered | Signed records are checked for tampering and duplicates; modified or replayed records are rejected and flagged for review. |
 | R4-S10 | Sanjanaah | View bookings offline | Nice | Delivered | Student My events from the offline cache, soonest first |
 | R4-S21 | Sanjanaah | “Can’t make it” only when online and before the cut-off | Must | Delivered | Own feature (smart reminders) |
 | R4-S22 | Sanjanaah | Back-to-back events | Must | Delivered | Back-to-back events don’t clash. Check-in per event relies on Member 2’s QR codes |
