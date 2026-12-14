@@ -175,7 +175,14 @@ flowchart TB
 
 ### 2.4 Data Model and Security
 
-<!-- TODO Member 4: about 300 words, including R6 (roles, device registration, disabling accounts). Firestore collections (users, events, bookings, auditLog, checkIns, pointsEntries, ...), the role helpers in the rules, existsAfter for the audit entry, and privacy. Add the data model figure (docs/data model.png) if it is up to date. -->
+<!-- TODO Member 4: about 300 words, including R6 (roles, device registration, disabling accounts). Firestore collections (users, events, bookings, auditLog, checkIns, pointsEntries, ...), the role helpers in the rules, existsAfter for the audit entry, and privacy. Add the data model figure (docs/data model.png) if it is up to date. --> 
+The application enforces strict data isolation and role-based access control across its Firestore database structure and security rules. Data is organized into structured collections: `users` (private profile, study details, role, and account status), `publicProfiles` (display name for attendee lists), `deviceClaims` and `deviceKeys` (hardware device binding), `events` (lifecycle and capacity), `bookings` (student reservations and waitlists), `checkIns` (check-in scans and review queue), `attendanceFlags` (suspicious attendance alerts), `pointsEntries` (append-only points ledger), `appeals` (rejection and reversal appeals), `auditLog` / `audit_logs` (immutable system audit logs), and `notifications` (in-app alert delivery).
+
+Security rules enforce backend authorization using declarative helper functions: `signedIn()`, `uid()`, `isStudent()`, `isClub()`, `isAdmin()`, `ownsClub()`, and `ownsEvent()`. Under Requirement 6 (R6), roles (`STUDENT`, `CLUB`, `ADMIN`) dictate accessible surfaces. Client-side attempts to alter assigned roles during registration are ignored, as registration forcibly assigns `STUDENT`. Club accounts are created exclusively by administrators. For device registration, signing keys are generated inside the hardware-backed Android Keystore; only the public key and device ID are transmitted to `deviceKeys` and `deviceClaims`, ensuring private keys never leave the phone. Account deactivation sets `accountStatus` to `DEACTIVATED`, revokes session access, and automatically cancels active event bookings while retaining audit history.
+
+To guarantee accountability without Cloud Functions, critical operations employ the transactional `existsAfter()` pattern. Business state updates (e.g. event decisions, points credits, attendance invalidations, and appeal resolutions) require a corresponding, attributable audit entry in `auditLog` or `audit_logs` within the same atomic transaction. Rules verify `existsAfter(docPath('audit_logs', ...))` to ensure no state change occurs without an immutable log entry containing the actor's UID, action, target, and justification.
+
+Privacy is preserved by strictly separating private profiles from `publicProfiles`. Club organizers view attendee names without accessing private study or contact details. Cross-student booking reads are prohibited; waitlist promotions create bookings without inspecting other students' records. Finally, explicitly accepted PDPA consent flags and restricted collection access ensure full compliance with privacy requirements.
 
 Figure 2 shows how the client transaction and the security rules work together when a student cancels a booking on an event with a waitlist.
 
@@ -225,6 +232,8 @@ sequenceDiagram
 
 **Testing pitfalls.** A unit test for copying an event passed during the day but failed at 23:51, because a 2-hour event starting late at night crosses midnight, which the same-day form rejects; the test now uses fixed times. On the emulator, repeatedly switching Airplane mode left the network half-connected, so such tests were repeated after a Wi-Fi reset rather than recorded as app failures.
 
+**Real-time Stream Termination and Logout Crash Resilience.** 
+The Admin Console maintains live Firestore snapshot listeners (`getAuditLogs()`) using Kotlin `callbackFlow`. When an administrator signed out, active background listeners immediately received `PERMISSION_DENIED` errors due to revoked authentication credentials. Initially, listeners invoked `close(error)` on failure, propagating unhandled `FirebaseFirestoreException` instances to `Dispatchers.Main` and causing fatal application crashes during logout transitions. We refactored error handling across all repository snapshot listeners to emit cached or empty state before closing flows gracefully (`if (error != null) { trySend(...); close(); return@addSnapshotListener }`). This eliminated uncaught main-thread exceptions, ensuring seamless, crash-free user sign-out while maintaining robust real-time data synchronization during active sessions.
 <!-- TODO Members 2-4: room for one short challenge each (about 50 words), e.g. QR timing, offline sync. -->
 
 ---
