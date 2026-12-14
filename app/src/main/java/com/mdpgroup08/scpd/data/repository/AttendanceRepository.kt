@@ -483,11 +483,14 @@ class FirebaseAttendanceRepository(
     ) {
         val ref = checkIns.document(checkInId)
         val actor = FirebaseAuth.getInstance().currentUser?.uid ?: throw CheckInNotAllowedException()
-        val auditRef = db.collection("audit_logs").document("checkin_decision_$checkInId")
         db.runTransaction { tx ->
             val current = tx.get(ref)
             if (current.getString("status") != "PENDING") return@runTransaction
             require(current.exists()) { "Attendance record not found." }
+            // One audit entry per attempt (R3-S3 retry after a wrong code), so a new attempt
+            // never collides with the append-only entry of an earlier rejected one.
+            val attempt = current.getLong("submittedAt") ?: 0L
+            val auditRef = db.collection("audit_logs").document("checkin_decision_${checkInId}_$attempt")
             tx.update(ref, mapOf(
                 "status" to status.name,
                 "reason" to reason,
