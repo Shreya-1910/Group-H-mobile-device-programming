@@ -714,8 +714,6 @@ class FirebaseAdminRepository(
         val listener1 = firestore.collection("audit_logs")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    trySend(emptyList())
-                    close()
                     return@addSnapshotListener
                 }
 
@@ -728,8 +726,6 @@ class FirebaseAdminRepository(
         val listener2 = firestore.collection("auditLog")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    trySend(emptyList())
-                    close()
                     return@addSnapshotListener
                 }
 

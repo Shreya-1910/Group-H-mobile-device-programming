@@ -15,7 +15,7 @@ service cloud.firestore {
     // check before every role check; it adds expressions without changing authorization.
     function isStudent() { return signedIn() && profile().role in ['STUDENT', 'Student']; }
     function isClub() { return signedIn() && profile().role == 'CLUB' && profile().clubId is string; }
-    function isAdmin() { return signedIn() && profile().role == 'ADMIN'; }
+    function isAdmin() { return signedIn() && profile().role in ['ADMIN', 'admin', 'Admin']; }
     function ownsClub(clubId) { return isClub() && profile().clubId == clubId; }
     function eventPath(eventId) {
       return /databases/$(database)/documents/events/$(eventId);
@@ -73,13 +73,13 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if signedIn() && (uid() == userId || isAdmin());
       allow list: if isAdmin();
-      allow create: if signedIn() && uid() == userId
-        && request.resource.data.role == 'STUDENT'
+      allow create: if signedIn() && (isAdmin() || (uid() == userId
+        && request.resource.data.role in ['STUDENT', 'Student']
         && request.resource.data.keys().hasOnly([
           'id','name','email','role','clubId','clubName','pdpaAccepted','accountStatus',
           'registeredAt','publicKey','deviceId','currentYear','degreeName','degreeLength',
           'startYear','expectedEndYear','extensionEndDate','emailBounceCount','deactivatedAt'
-        ]);
+        ])));
       allow update: if isAdmin()
         || (signedIn() && uid() == userId
           && changed().hasOnly(['name','publicKey','deviceId','accountStatus'])
