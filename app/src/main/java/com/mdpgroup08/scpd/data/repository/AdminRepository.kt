@@ -83,13 +83,14 @@ interface AdminRepository {
         verified2Step: Boolean
     )
 
-    /** Changes a user's role (R6-S9). */
+    /** Changes a user's role (R6-S9). A change to CLUB needs [clubId] (isClub() in the rules). */
     suspend fun changeUserRole(
         adminUid: String,
         targetUserId: String,
         newRole: String,
         reason: String,
-        verified2Step: Boolean
+        verified2Step: Boolean,
+        clubId: String? = null
     )
 
     /** Creates a new club account using a backend function (R6-S10). */
@@ -746,18 +747,26 @@ class FirebaseAdminRepository(
         targetUserId: String,
         newRole: String,
         reason: String,
-        verified2Step: Boolean
+        verified2Step: Boolean,
+        clubId: String?
     ) {
+        val toClub = newRole == UserRole.CLUB.name
+        val linkedClubId = clubId?.trim().orEmpty()
+        // Without a clubId the rules' isClub() is false and every club action is denied
+        require(!toClub || linkedClubId.isNotBlank()) { "Club ID is required when changing a role to CLUB." }
         val resolvedTargetUid = resolveUserUid(targetUserId)
         performAdminAction(
             adminUid,
             "CHANGE_ROLE",
             resolvedTargetUid,
-            reason,
+            if (toClub) "${reason.trim()} (clubId: $linkedClubId)" else reason,
             verified2Step
         ) {
+            val changes: Map<String, Any> =
+                if (toClub) mapOf("role" to newRole, "clubId" to linkedClubId)
+                else mapOf("role" to newRole)
             firestore.collection("users").document(resolvedTargetUid)
-                .update("role", newRole)
+                .update(changes)
                 .await()
         }
     }
