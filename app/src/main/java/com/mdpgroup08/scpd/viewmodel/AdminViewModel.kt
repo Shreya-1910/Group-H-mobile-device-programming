@@ -39,6 +39,7 @@ data class AdminUiState(
     val is2FaVerified: Boolean = false,
     val targetId: String = "",
     val newRoleInput: String = "",
+    val newRoleClubIdInput: String = "",
     val createClubEmail: String = "",
     val createClubPassword: String = "",
     val createClubId: String = "",
@@ -232,6 +233,12 @@ class AdminViewModel(
                 newRoleInput = value.uppercase(),
                 errorMessage = null
             )
+        }
+    }
+
+    fun onNewRoleClubIdChange(value: String) {
+        _uiState.update {
+            it.copy(newRoleClubIdInput = value, errorMessage = null)
         }
     }
 
@@ -507,13 +514,22 @@ class AdminViewModel(
             return
         }
 
+        val clubId = _uiState.value.newRoleClubIdInput.trim()
+        if (newRole == "CLUB" && clubId.isBlank()) {
+            _uiState.update {
+                it.copy(errorMessage = "Club ID is required when changing a role to CLUB.")
+            }
+            return
+        }
+
         executeAdminAction { adminUid, targetId, reason ->
             adminRepository.changeUserRole(
                 adminUid = adminUid,
                 targetUserId = targetId,
                 newRole = newRole,
                 reason = reason,
-                verified2Step = true
+                verified2Step = true,
+                clubId = clubId.takeIf { newRole == "CLUB" }
             )
             "User role changed to $newRole for account $targetId."
         }

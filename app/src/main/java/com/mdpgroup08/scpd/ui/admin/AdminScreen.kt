@@ -111,6 +111,7 @@ fun AdminScreen(
                 onNewEndYearChange = viewModel::onNewEndYearChange,
                 onNewOrganiserEmailChange = viewModel::onNewOrganiserEmailChange,
                 onNewRoleChange = viewModel::onNewRoleChange,
+                onNewRoleClubIdChange = viewModel::onNewRoleClubIdChange,
                 onCreateClubEmailChange = viewModel::onCreateClubEmailChange,
                 onCreateClubPasswordChange = viewModel::onCreateClubPasswordChange,
                 onCreateClubIdChange = viewModel::onCreateClubIdChange,
@@ -316,6 +317,7 @@ fun AdminToolsContent(
     onNewEndYearChange: (String) -> Unit,
     onNewOrganiserEmailChange: (String) -> Unit,
     onNewRoleChange: (String) -> Unit,
+    onNewRoleClubIdChange: (String) -> Unit,
     onCreateClubEmailChange: (String) -> Unit,
     onCreateClubPasswordChange: (String) -> Unit,
     onCreateClubIdChange: (String) -> Unit,
@@ -445,6 +447,16 @@ fun AdminToolsContent(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
+
+                if (state.newRoleInput.trim() == "CLUB") {
+                    OutlinedTextField(
+                        value = state.newRoleClubIdInput,
+                        onValueChange = onNewRoleClubIdChange,
+                        label = { Text("Club ID (required for CLUB role)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
             }
         }
 
