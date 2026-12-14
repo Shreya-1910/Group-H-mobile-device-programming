@@ -1,6 +1,6 @@
 # **Evidence Table** 
 
-Tested manually on Pixel 2, Android 17.0 with test accounts for Club, Admin and two Students.
+Tested manually on Pixel 2, Android 12 (API 31) with test accounts for Club, Admin and two Students.
 
 | ID | Check | Account  | Action  | Result | Screenshot |
 | :---- | :---- | :---- | :---- | :---- | :---- |
@@ -19,6 +19,16 @@ Tested manually on Pixel 2, Android 17.0 with test accounts for Club, Admin and 
 | RB-M1-13 | Booking rule  | Student 1 | Open event to see booking rule  | “Booking closed”: booking closes 2 hours before the start **\[PASS\]** | <img src="images/RB-M1-13.png" width="120"> |
 | RB-M1-14 | No network | Club, Admin, Student 1  | Create an event, approve it at once, book it as Student 1 and wait on the student home; when the reminder appears, turn Airplane mode on and tap “Can’t make it” | Reminder with a Can’t make it button; then “You are offline. Connect to the internet to cancel.” Booking kept. **\[PASS\]** | <img src="images/RB-M1-14.png" width="120"> |
 | RB-M1-15 | Waitlist notification | Student 1, then 2 | Book an event as Student 1, Student 2 joins waitlist, cancel as Student 1 and log back in as Student 2, a notification appears | Student 2 auto-booked after Student 1 cancels, notification shown on login. **\[PASS\]** | <img src="images/RB-M1-15.png" width="120"> |
+| RB-M2-01 | Wrong permission | Student 1 | Tap Scan QR code and deny camera permission | "Camera permission is needed to scan. You can type the 6-digit code instead." Code entry still works **\[PASS\]** | <img src="images/RB-M2-01.png" width="120"> |
+| RB-M2-02 | Invalid input | Student 1 | Type a 5-digit code and tap Check in | "A check-in code has 6 digits", nothing sent **\[PASS\]** | <img src="images/RB-M2-02.png" width="120"> |
+| RB-M2-03 | No network | Club | Show code, then Airplane mode on | "You're offline. Codes still work…", QR and code keep rotating **\[PASS\]** | <img src="images/RB-M2-03.png" width="120"> |
+| RB-M2-04 | Rotation | Club, Student 1 | Club showing the code, student with 3 digits typed; rotate both to landscape | Code still shown; typed digits kept, no crash **\[PASS\]** | <img src="images/RB-M2-04.png" width="120"> |
+| RB-M2-05 | Leave and return | Student 1 | Type 3 digits, press Home, reopen the app | Same check-in screen with the digits kept **\[PASS\]** | <img src="images/RB-M2-05.png" width="120"> |
+| RB-M2-06 | Invalid input | Student 1 | Type a wrong code (111111) and tap Check in | "Invalid code, please try again" and "3 attempts left" **\[PASS\]** | <img src="images/RB-M2-06.png" width="120"> |
+| RB-M2-07 | Invalid input (edge case) | Student 1 | Keep typing wrong codes until none are left | "Too many incorrect codes. Try again in 56 s." Box and button locked **\[PASS\]** | <img src="images/RB-M2-07.png" width="120"> |
+| RB-M2-08 | Retry after lockout | Club, Student 1 | After the lock ends, type the code shown on the club phone | "Checked in"; club shows 1 / 1 verified **\[PASS\]** | <img src="images/RB-M2-08.png" width="120"> |
+| RB-M2-09 | Double tap | Student 1 | Type the current code and tap Check in twice quickly | "Checked in"; one check-in record only **\[PASS\]** | <img src="images/RB-M2-09.png" width="120"> |
+| RB-M2-10 | No network | Student 1 | Airplane mode on, type the current code, Check in; then Airplane mode off | "Saved on this phone, waiting to sync", then "Checked in" once reconnected **\[PASS\]** | <img src="images/RB-M2-10.png" width="120"> |
 | RB-M4-01 | No network | Student | Airplane mode on, enter correct credentials, tap Log in; then turn the network on and tap Log in again | "Connect to the internet to log in", no crash. Login succeeds once online. [PASS] | ![RB-M4-01](images/RB-M4-01.png) |
 | RB-M4-02 | Rotation | Student | Type email and password, rotate to landscape; submit a wrong password, rotate again | Typed text and the error message are kept. [PASS] | ![RB-M4-02](images/RB-M4-02.png) |
 | RB-M4-04 | Wrong role or permission | Student | Log in with a wrong password for a real account, then with an unregistered email | Both show "The email or password is incorrect". [PASS] | ![RB-M4-04](images/RB-M4-04.png) |
