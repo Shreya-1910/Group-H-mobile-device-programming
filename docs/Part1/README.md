@@ -17,8 +17,7 @@
 12. [Wireframes](#wireframes)
 # Requirements Analysis (R1–R3)
 
-R1–R3 has 38 user stories (29 must-have, 9 nice-to-have), including 9 exceptional cases and 10 cheating attempts. The key stories are below; all stories, acceptance criteria and NFRs are in [research.md](docs/Part1/research.md).
-
+R1–R3 has 38 user stories (29 must-have, 9 nice-to-have), including 9 exceptional cases and 10 cheating attempts. The key stories are below; all stories, acceptance criteria and NFRs are in [research.md](research.md).
 ### R1 – Event Approval
 Events move **Draft → Pending → Approved / Rejected**. The s-CPD administrator decides in a separate admin tool.
 
@@ -289,7 +288,7 @@ This blocks remote, late, forged and replayed check-ins. Cheating by people in t
 | Modified app or direct API calls | Firestore rules and Cloud Functions, with automated tests | Rule mistakes, caught by the tests |
 | Walk-ins and club favouritism | Walk-ins held as Needs review; manual marks audit-logged and flagged above 20% | Collusion is made visible, not stopped |
 
-**Honest limits:** a QR code proves a registered phone saw a genuine code. It can't prove who is holding the phone, or when an offline scan happened. These cases are flagged for review, not silently accepted. All 14 attacks are in the [full analysis](docs/Part1/attendance-security.md).
+**Honest limits:** a QR code proves a registered phone saw a genuine code. It can't prove who is holding the phone, or when an offline scan happened. These cases are flagged for review, not silently accepted. All 14 attacks are in the  [full analysis](attendance-security.md).
 
 # Challenges and Assumptions
 
@@ -366,11 +365,11 @@ The s-CPD app uses **MVVM (Model-View-ViewModel) with Clean Architecture**, sepa
 
 Figure 1 shows the overall architecture. The Presentation layer manages UI interactions and state, the Domain layer contains use cases and repository interfaces, and the Data layer implements repositories and manages local and remote data sources.
 
-![General Architecture](docs/Part1/scpd_general_architecture.png)
+![General Architecture](scpd_general_architecture.png)
 
 The check-in feature illustrates how these layers interact.
 
-![General Architecture](docs/Part1/scpd_architecture_diagram.png)
+![General Architecture](scpd_architecture_diagram.png)
 
 #### How a Check-in Moves Through the Layers
 
@@ -395,11 +394,13 @@ Room supports relational queries and transactions for bookings, attendance and s
 Points use an append-only ledger of credits and reversals. Corrections create new entries, preserving traceability for appeals and audits.### Architecture
 
 ## Data model
-![Data Model](docs/Part1/data%20model.png)
+
+![Data Model](data%20model.png)
 
 ## Offline strategy
 
-![Offline Sequence Diagram](docs/Part1/offline%20sequence.png)
+
+![Offline Sequence Diagram](offline%20sequence.png)
 
 Room stores event details, bookings, the club's signed QR session data and pending attendance records locally. Students and clubs must connect online beforehand to download the required data and register their devices.
 
@@ -559,8 +560,7 @@ The event details page presents the date, time, location, available places and p
 
 ### 4. My Events
 
-<img src="docs/Part1/images/my%20events.png" alt="My Events" width="250">
-
+<img src="images/my%20events.png" alt="My Events" width="250">
 **What it does**
 
 The My Events page displays upcoming and past events, including dates, locations, points and booking statuses. Event cards, colour-coded labels and tabs make information easy to scan.
@@ -573,7 +573,7 @@ The My Events page displays upcoming and past events, including dates, locations
 
 ### 5. Admin Tool
 
-<img src="docs/Part1/images/admin-login.png" alt="Admin Login" width="250">
+<img src="images/admin-login.png" alt="Admin Login" width="250">
 
 **What it does:**
 This is the entry point for staff, and it separates admins from student users. Admins sign in with their staff email and password, or with University SSO as a one-tap alternative. If a login fails, the password field turns red and an inline message explains the problem and how many attempts are left. A "Forgot password?" link offers recovery. The footer reminds admins that all actions are recorded in the audit log.
@@ -585,7 +585,7 @@ This is the entry point for staff, and it separates admins from student users. A
 
 ### 6. Approval Queue
 
-<img src="docs/Part1/images/approval-queue.png" alt="Approval Queue" width="250">
+<img src="images/approval-queue.png" alt="Approval Queue" width="250">
 
 **What it does:**
 This is the admin's home screen, where clubs' submitted events are reviewed before students can book them. Summary cards show the workload at a glance (Pending, Needs review, Approved today). Filter chips narrow the list by request type. Each card shows the event details, the submitting club, the points and a status chip. Approve and Reject buttons sit directly under each card. Rejecting asks for a reason before confirming.
