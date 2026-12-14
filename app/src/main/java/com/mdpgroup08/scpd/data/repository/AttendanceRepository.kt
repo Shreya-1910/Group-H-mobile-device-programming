@@ -236,7 +236,7 @@ class FirebaseAttendanceRepository(
     override fun observePendingAttendanceFlags(): Flow<List<Attendance>> = callbackFlow {
         val reg = db.collection("attendanceFlags").whereEqualTo("status", "PENDING")
             .addSnapshotListener { snapshot, error ->
-                if (error != null) { close(error); return@addSnapshotListener }
+                if (error != null) { trySend(emptyList()); close(); return@addSnapshotListener }
                 val rows = snapshot?.documents.orEmpty().mapNotNull { doc ->
                     val eventId = doc.getString("eventId") ?: return@mapNotNull null
                     val studentId = doc.getString("studentId") ?: return@mapNotNull null
@@ -256,7 +256,7 @@ class FirebaseAttendanceRepository(
 
     override fun observeOrganiserFlagAlerts(): Flow<List<OrganiserFlagAlert>> = callbackFlow {
         val reg = db.collection("organiserFlagAlerts").addSnapshotListener { snapshot, error ->
-            if (error != null) { close(error); return@addSnapshotListener }
+            if (error != null) { trySend(emptyList()); close(); return@addSnapshotListener }
             trySend(snapshot?.documents.orEmpty().map { doc ->
                 OrganiserFlagAlert(
                     id = doc.id, eventId = doc.getString("eventId").orEmpty(),
@@ -924,7 +924,8 @@ class FirebaseAttendanceRepository(
             .addSnapshotListener { snap, err ->
 
                 if (err != null) {
-                    close(err)
+                    trySend(emptyList())
+                    close()
                     return@addSnapshotListener
                 }
 

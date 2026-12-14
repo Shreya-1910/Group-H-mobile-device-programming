@@ -65,7 +65,7 @@ class FirebasePointsRepository(
         val registration = db.collection("pointsEntries")
             .whereEqualTo("eventId", eventId)
             .addSnapshotListener { snapshot, error ->
-                if (error != null) { close(error); return@addSnapshotListener }
+                if (error != null) { trySend(emptyMap()); close(); return@addSnapshotListener }
                 val rows = snapshot?.documents.orEmpty()
                     .mapNotNull { it.toObject(PointsEntry::class.java) }
                     .groupBy { it.studentId }
@@ -89,7 +89,8 @@ class FirebasePointsRepository(
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
-                    close(error)
+                    trySend(calculate(cached, savedAt, true))
+                    close()
                     return@addSnapshotListener
                 }
                 if (snapshot == null || snapshot.metadata.hasPendingWrites()) return@addSnapshotListener

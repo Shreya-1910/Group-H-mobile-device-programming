@@ -32,14 +32,14 @@ class FirebaseAppealRepository(
     override fun observeForStudent(studentId: String): Flow<List<Appeal>> = observe("studentId", studentId)
     override fun observePendingForAdmin(): Flow<List<Appeal>> = callbackFlow {
         val registration = appeals.whereEqualTo("status", "PENDING").addSnapshotListener { snap, error ->
-            if (error != null) close(error) else trySend(snap?.documents.orEmpty().mapNotNull { it.toObject(Appeal::class.java)?.copy(id = it.id) })
+            if (error != null) { trySend(emptyList()); close() } else trySend(snap?.documents.orEmpty().mapNotNull { it.toObject(Appeal::class.java)?.copy(id = it.id) })
         }
         awaitClose { registration.remove() }
     }
 
     private fun observe(field: String, value: String): Flow<List<Appeal>> = callbackFlow {
         val registration = appeals.whereEqualTo(field, value).addSnapshotListener { snap, error ->
-            if (error != null) close(error) else trySend(snap?.documents.orEmpty().mapNotNull { it.toObject(Appeal::class.java)?.copy(id = it.id) })
+            if (error != null) { trySend(emptyList()); close() } else trySend(snap?.documents.orEmpty().mapNotNull { it.toObject(Appeal::class.java)?.copy(id = it.id) })
         }
         awaitClose { registration.remove() }
     }
