@@ -247,7 +247,7 @@ We tested at five levels: unit tests of pure rules, integration tests of ViewMod
 
 ### 4.2 Unit and Integration Tests
 
-All 219 local tests pass. Rule objects are tested directly (unit), and ViewModels with fake repositories (integration); an injected clock tests time-based rules such as the 2-hour cut-off without waiting.
+All 247 local tests pass. Rule objects are tested directly (unit), and ViewModels with fake repositories (integration); an injected clock tests time-based rules such as the 2-hour cut-off without waiting.
 
 
 | Area | Example test files | Tests |
@@ -256,10 +256,11 @@ All 219 local tests pass. Rule objects are tested directly (unit), and ViewModel
 | R2 marketplace and booking | `BookingSwapTest`, `WaitlistandCancelTest` | 66 |
 | Smart reminders | `RemindersTest`, `WaitlistPlaceTest` | 21 |
 | R3 attendance | `CheckInVerifierTest`, `CheckInSignerTest` | 49 |
+| R4 offline and sync | `OfflineCheckInTest` | 13 |
 | R5 points and gamification | `PointsLedgerCalculatorTest`, `GamificationTest` | 23|
 | R6 roles and admin | `LoginViewModelTest`, `ApprovalQueueViewModelTest` | 15 |
 | Shared test fakes | `FakeEventRepositoryEvent` | 2 |
-| **Total** | | **234** |
+| **Total** | | **247** |
 
 *Table 3: Unit and integration tests by area.*
 
@@ -330,6 +331,7 @@ Every participant met every target. The main issue was **finding things**: four 
 
 **Attendance cannot prove who holds the phone.** A code relayed live within 30 seconds, or a friend carrying the student's unlocked phone, can still pass, and check-ins stay Pending until the club's check-in screen is open. Future work: verification in Cloud Functions and the optional fingerprint check (R4-S12).
 
+<!-- TODO Members 3-4: room for one short limitation each. -->
 **Future work.** The audit log currently records the actor ID and action, but it does not always display the associated student’s name and other human-readable details. Future work would improve the audit-log interface by resolving actor and target IDs to display names, student IDs and event names while retaining the immutable IDs for traceability. This would make reviews faster for administrators without weakening privacy or audit integrity. Additional future work includes deploying and monitoring all Cloud Functions in production, expanding automated Firestore rules tests, and making gamification levels and badge requirements configurable by administrators rather than fixed in application code.
 
 ---
