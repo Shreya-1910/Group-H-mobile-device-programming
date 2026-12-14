@@ -27,7 +27,7 @@
 
 # Requirements Analysis (R1–R3)
 
-R1–R3 has 38 user stories (29 must-have, 9 nice-to-have), including 9 exceptional cases and 10 cheating attempts. The key stories are below; all stories, acceptance criteria and NFRs are in [research.md](docs/research.md).
+R1–R3 has 38 user stories (29 must-have, 9 nice-to-have), including 9 exceptional cases and 10 cheating attempts. The key stories are below; all stories, acceptance criteria and NFRs are in [research.md](docs/Part1/research.md).
 
 ### R1 – Event Approval
 Events move **Draft → Pending → Approved / Rejected**. The s-CPD administrator decides in a separate admin tool.
@@ -299,7 +299,7 @@ This blocks remote, late, forged and replayed check-ins. Cheating by people in t
 | Modified app or direct API calls | Firestore rules and Cloud Functions, with automated tests | Rule mistakes, caught by the tests |
 | Walk-ins and club favouritism | Walk-ins held as Needs review; manual marks audit-logged and flagged above 20% | Collusion is made visible, not stopped |
 
-**Honest limits:** a QR code proves a registered phone saw a genuine code. It can't prove who is holding the phone, or when an offline scan happened. These cases are flagged for review, not silently accepted. All 14 attacks are in the [full analysis](docs/attendance-security.md).
+**Honest limits:** a QR code proves a registered phone saw a genuine code. It can't prove who is holding the phone, or when an offline scan happened. These cases are flagged for review, not silently accepted. All 14 attacks are in the [full analysis](docs/Part1/attendance-security.md).
 
 # Challenges and Assumptions
 
@@ -376,11 +376,11 @@ The s-CPD app uses **MVVM (Model-View-ViewModel) with Clean Architecture**, sepa
 
 Figure 1 shows the overall architecture. The Presentation layer manages UI interactions and state, the Domain layer contains use cases and repository interfaces, and the Data layer implements repositories and manages local and remote data sources.
 
-![General Architecture](docs/scpd_general_architecture.png)
+![General Architecture](docs/Part1/scpd_general_architecture.png)
 
 The check-in feature illustrates how these layers interact.
 
-![General Architecture](docs/scpd_architecture_diagram.png)
+![General Architecture](docs/Part1/scpd_architecture_diagram.png)
 
 #### How a Check-in Moves Through the Layers
 
@@ -405,11 +405,11 @@ Room supports relational queries and transactions for bookings, attendance and s
 Points use an append-only ledger of credits and reversals. Corrections create new entries, preserving traceability for appeals and audits.### Architecture
 
 ## Data model
-![Data Model](docs/data%20model.png)
+![Data Model](docs/Part1/data%20model.png)
 
 ## Offline strategy
 
-![Offline Sequence Diagram](docs/offline%20sequence.png)
+![Offline Sequence Diagram](docs/Part1/offline%20sequence.png)
 
 Room stores event details, bookings, the club's signed QR session data and pending attendance records locally. Students and clubs must connect online beforehand to download the required data and register their devices.
 
@@ -443,7 +443,7 @@ Every screen in the app is built from one shared set of colours, text styles and
 
 ## 1. Colours
 
-<img src="/docs/images/Colours.png" width="500">
+<img src="/docs/Part1/images/Colours.png" width="500">
 
 The palette is deliberately small: one brand colour, neutral colours for text and backgrounds, and four fixed status colours. Each status colour always means the same thing on every screen, so users only need to learn it once.
 
@@ -465,7 +465,7 @@ The palette is deliberately small: one brand colour, neutral colours for text an
 
 ## 2. Typography
 
-<img src="/docs/images/Typography.png" width="500">
+<img src="/docs/Part1/images/Typography.png" width="500">
 
 Five text styles in Roboto, Android's default font, create a clear visual hierarchy. The size steps guide the eye from the most important information (points, screen titles) down to smaller details (dates, chip labels).
 
@@ -483,7 +483,7 @@ Five text styles in Roboto, Android's default font, create a clear visual hierar
 
 ## 3. Components
 
-<img src="/docs/images/Components.png" width="700">
+<img src="/docs/Part1/images/Components.png" width="700">
 
 Reusable building blocks used across every screen. Components with several versions are built as **variants**, so a teammate can drop one in and switch its type from a dropdown (e.g. Button → Primary / Secondary).
 
@@ -522,9 +522,9 @@ Reusable building blocks used across every screen. Components with several versi
 ### 1. Student Login
 
 <p align="left">
-  <img src="docs/images/login%20page.png" alt="Student Login" width="200">
-  <img src="docs/images/invalid%20login.png" alt="Invalid Login" width="200">
-  <img src="docs/images/locked%20page.png" alt="Locked Page" width="200">
+  <img src="docs/Part1/images/login%20page.png" alt="Student Login" width="200">
+  <img src="docs/Part1/images/invalid%20login.png" alt="Invalid Login" width="200">
+  <img src="docs/Part1/images/locked%20page.png" alt="Locked Page" width="200">
 </p>
 
 **What it does:**
@@ -540,7 +540,7 @@ This is the entry point for students to sign in using their university email and
 
 ### 2. Home Page
 
-<img src="docs/images/homepage.png" alt="Student Homepage" width="250">
+<img src="docs/Part1/images/homepage.png" alt="Student Homepage" width="250">
 
 **What it does:**
 
@@ -555,7 +555,7 @@ The home page provides quick access to key features through labelled action butt
 
 ### 3. Event Details
 
-<img src="docs/images/event%20details.png" alt="Event Details" width="250">
+<img src="docs/Part1/images/event%20details.png" alt="Event Details" width="250">
 
 **What it does**
 
@@ -569,7 +569,7 @@ The event details page presents the date, time, location, available places and p
 
 ### 4. My Events
 
-<img src="docs/images/my%20events.png" alt="My Events" width="250">
+<img src="docs/Part1/images/my%20events.png" alt="My Events" width="250">
 
 **What it does**
 
@@ -583,7 +583,7 @@ The My Events page displays upcoming and past events, including dates, locations
 
 ### 5. Admin Tool
 
-<img src="docs/images/admin-login.png" alt="Admin Login" width="250">
+<img src="docs/Part1/images/admin-login.png" alt="Admin Login" width="250">
 
 **What it does:**
 This is the entry point for staff, and it separates admins from student users. Admins sign in with their staff email and password, or with University SSO as a one-tap alternative. If a login fails, the password field turns red and an inline message explains the problem and how many attempts are left. A "Forgot password?" link offers recovery. The footer reminds admins that all actions are recorded in the audit log.
@@ -595,7 +595,7 @@ This is the entry point for staff, and it separates admins from student users. A
 
 ### 6. Approval Queue
 
-<img src="docs/images/approval-queue.png" alt="Approval Queue" width="250">
+<img src="docs/Part1/images/approval-queue.png" alt="Approval Queue" width="250">
 
 **What it does:**
 This is the admin's home screen, where clubs' submitted events are reviewed before students can book them. Summary cards show the workload at a glance (Pending, Needs review, Approved today). Filter chips narrow the list by request type. Each card shows the event details, the submitting club, the points and a status chip. Approve and Reject buttons sit directly under each card. Rejecting asks for a reason before confirming.
@@ -608,7 +608,7 @@ This is the admin's home screen, where clubs' submitted events are reviewed befo
 
 ### 7. Accounts & Appeals 
 
-<img src="docs/images/accounts-appeals.png" alt="Accounts and Appeals" width="250">
+<img src="docs/Part1/images/accounts-appeals.png" alt="Accounts and Appeals" width="250">
 
 **What it does:**
 This screen manages student accounts and the appeals they raise. Tabs switch between Accounts and Appeals, and the Appeals tab shows how many are pending. Each appeal card groups the student's details, their reason, a status chip and when it was submitted. The actions are specific to each case, such as "Grant +3 pts" or "Restore account". A "Recently resolved" section confirms completed decisions.
@@ -621,7 +621,7 @@ This screen manages student accounts and the appeals they raise. Tabs switch bet
 
 ### 8. Audit Log 
 
-<img src="docs/images/audit-log.png" alt="Audit Log" width="250">
+<img src="docs/Part1/images/audit-log.png" alt="Audit Log" width="250">
 
 **What it does:**
 This is a read-only, time-ordered record of every admin and check-in action. Entries are grouped by day along a timeline, and each one shows who did what, when, and the outcome. Suspicious check-ins, such as a QR code scanned outside the event location, are flagged for review. Admins can search, filter by action type, and export the log as CSV.
@@ -634,7 +634,7 @@ This is a read-only, time-ordered record of every admin and check-in action. Ent
 
 ### 9. Club Login
 
-<img src="docs/images/club-login.png" alt="Club Login" width="250">
+<img src="docs/Part1/images/club-login.png" alt="Club Login" width="250">
 
 **What it does:**
 This is the entry point for club organisers, separate from the student sign-in. Organisers sign in with their club's university email and password. A "Forgot password?" link offers recovery, and a note under the button states the lockout rule (15 minutes after too many failed attempts), so a locked account is never a surprise. A link at the bottom sends students to the correct sign-in.
@@ -646,7 +646,7 @@ This is the entry point for club organisers, separate from the student sign-in. 
 
 ### 10. Create Event
 
-<img src="docs/images/create-event.png" alt="Create Event" width="250">
+<img src="docs/Part1/images/create-event.png" alt="Create Event" width="250">
 
 **What it does:**
 Organisers fill in the event title, category, venue, start and end time, capacity and requested points. A banner explains that the event stays a Draft until it is submitted for approval. This frame shows the validation state: the points value is outside 1–10, so the field turns red with an inline message. Save draft and Submit are clearly separated.
@@ -658,7 +658,7 @@ Organisers fill in the event title, category, venue, start and end time, capacit
 
 ### 11. Check-in Control
 
-<img src="docs/images/checkin-control.png" alt="Check-in Control" width="250">
+<img src="docs/Part1/images/checkin-control.png" alt="Check-in Control" width="250">
 
 **What it does:**
 During the event, the organiser's phone shows a rotating QR code that students scan. A 6-character code is shown underneath as a fallback for broken cameras or the emulator. A countdown shows when the next code appears, so screenshots expire quickly. A green chip shows that check-in is open and when it closes, and a link shows how many students have checked in.
@@ -670,7 +670,7 @@ During the event, the organiser's phone shows a rotating QR code that students s
 
 ### 12. Live Attendance
 
-<img src="docs/images/live-attendance.png" alt="Live Attendance" width="250">
+<img src="docs/Part1/images/live-attendance.png" alt="Live Attendance" width="250">
 
 **What it does:**
 Shows the live count (42 / 60 checked in) with a progress bar and a breakdown of manual, needs-review and not-yet students. Organisers can search by name or student ID and filter the list. Each attendee shows a status chip: Checked in, Manual, Needs review or Not yet. Tapping a "Not yet" student lets the organiser mark them present with a reason.
@@ -682,7 +682,7 @@ Shows the live count (42 / 60 checked in) with a progress bar and a breakdown of
 
 ### 13. Check-in scanner
 
-<img src="docs/images/qrscanner_mobile_screen.png" alt="Check-in scanner" width="250">
+<img src="docs/Part1/images/qrscanner_mobile_screen.png" alt="Check-in scanner" width="250">
 
 This page allows students to check in to an event by scanning a QR code. They can also see the event name, date, time, location, and approval status. The system checks whether the QR code is valid, expired, or has already been used. If the student is offline, the check-in record will be saved locally and synced when the internet connection is back. The simple layout helps students complete check-in quickly and easily. 
 
@@ -693,7 +693,7 @@ This page allows students to check in to an event by scanning a QR code. They ca
 
 ### 14. Check-in result
 
-<img src="docs/images/success_mobile_screen.png" alt="Check-in result" width="250">
+<img src="docs/Part1/images/success_mobile_screen.png" alt="Check-in result" width="250">
 
 This page shows students whether their check-in was successful. It displays the event details, check-in time, attendance status, and points earned. Students can immediately confirm that their attendance has been recorded. If something goes wrong, the system should explain the reason and tell them what to do next. There are also buttons to view their progress or return to the check-in page, making the process simple and clear. 
 
@@ -704,7 +704,7 @@ This page shows students whether their check-in was successful. It displays the 
 
 ### 15. Points/progress
 
-<img src="docs/images/checkin_mobile_ui%20.png" alt="Points and progress" width="250">
+<img src="docs/Part1/images/checkin_mobile_ui%20.png" alt="Points and progress" width="250">
 
 This page helps students track their participation and progress in club activities. It shows their total points, membership level, points needed to reach the next level, number of events attended, and attendance rate. Students can also view their recent activity and see how many points they earned from each event. Their points are only visible to themselves and authorised admins. The system also prevents points from being added twice or accidentally lost. 
 
@@ -715,7 +715,7 @@ This page helps students track their participation and progress in club activiti
   
 ### 16. Profile/notification
 
-<img src="docs/images/profile_mobile_screen.png" alt="Profile and notifications" width="250">
+<img src="docs/Part1/images/profile_mobile_screen.png" alt="Profile and notifications" width="250">
 
 This page allows students to view their personal information, student ID, email address, and club membership. It also keeps all important notifications in one place, such as upcoming event reminders and points updates. Students can manage their notification preferences and access their account settings. To protect their privacy, notifications on the lock screen won't show event names or point amounts by default. Personal information is also protected so that only authorised users can access it. 
 
