@@ -416,13 +416,11 @@ service cloud.firestore {
     match /attendanceFlags/{flagId} {
       allow get: if isAdmin() || (resource.data.clubId is string && ownsClub(resource.data.clubId));
       allow list: if isAdmin() || ownsClub(resource.data.clubId);
-      allow create: if isClub()
+      allow create: if ownsClub(request.resource.data.clubId)
         && request.resource.data.status == 'PENDING'
         && request.resource.data.createdBy == uid()
         && request.resource.data.serverCreatedAt == request.time
         && request.resource.data.dueAt is int
-        && request.resource.data.dueAt > request.time.toMillis()
-        && request.resource.data.dueAt <= request.time.toMillis() + 7 * 24 * 60 * 60 * 1000
         && request.resource.data.eventId is string
         && request.resource.data.studentId is string
         && request.resource.data.clubId == profile().clubId
